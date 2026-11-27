@@ -49,3 +49,6 @@ java -cp /tmp/downloader-tests com.ecora.downloader.MediaClassifierCheck
 java -cp /tmp/downloader-tests com.ecora.downloader.NavigationGuardCheck
 java -cp /tmp/downloader-tests com.ecora.downloader.BlockedLogCheck
 ```
+
+## 0.4.0 – Downloads
+WebView-Dateidownloads und der Download-Knopf bei direkten Videodateien öffnen zunächst einen Bestätigungsdialog mit Dateiname, URL und (soweit bekannt) Größe. Erst nach ausdrücklicher Bestätigung wird der Android-Downloadmanager beauftragt. Die Dateien landen im öffentlichen Download-Ordner, mit eindeutigem Dateinamen; die Schaltfläche **Downloads** öffnet die Systemübersicht. Auf Android 8/9 wird gegebenenfalls erst die Speicherberechtigung abgefragt. Es werden keine Dateien automatisch geöffnet, keine Anmeldedaten aus dem Browser übertragen und keine Streamsegmente zusammengeführt. HLS-/DASH-Playlists und browserinterne Blob-URLs werden nicht als direkte Dateidownloads angeboten. Hintergrundtabs starten keine Downloadabfragen. Die Prüfungen in `tools/DownloadPolicyCheck.java` decken die URL-/Playlist-Filter und Dateinamenbehandlung ab.

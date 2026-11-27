@@ -2,6 +2,12 @@ package com.ecora.downloader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Environment;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -51,8 +57,16 @@ public class MainActivity extends Activity {
     private LinearLayout browserPanel, mediaPanel, playerPanel, results, tabsRow, toolsPanel;
     private EditText address;
     private TextView mediaSummary, playerTitle, playerStatus;
-    private Button browserTab, mediaTab, playerTab, back, forward, protectionButton, internalButton, blockedLabel, foldButton;
+    private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, protectionButton, internalButton, blockedLabel, foldButton;
     private boolean toolsExpanded = true;
+    private AlertDialog downloadDialog;
+    private DownloadSpec pendingDownload;
+    private static final int STORAGE_PERMISSION_REQUEST=73;
+    private static final class DownloadSpec {
+        final String url,name,mime;
+        final long size;
+        DownloadSpec(String url,String name,String mime,long size){this.url=url;this.name=name;this.mime=mime;this.size=size;}
+    }
     private BaseAdapter logAdapter;
     private BrowserTab loggedTab;
     private WebView web;
@@ -133,14 +147,15 @@ public class MainActivity extends Activity {
         root.addView(foldRow);
         toolsPanel=vertical();root.addView(toolsPanel);
         LinearLayout nav = horizontal(); nav.setPadding(dp(12),0,dp(12),dp(8));
-        browserTab=button("Browser",true); mediaTab=button("Medien 0",false); playerTab=button("Player",false);
-        for(Button b:new Button[]{browserTab,mediaTab,playerTab}) {
+        browserTab=button("Browser",true); mediaTab=button("Medien 0",false); playerTab=button("Player",false); downloadsTab=button("Downloads",false);
+        for(Button b:new Button[]{browserTab,mediaTab,playerTab,downloadsTab}) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,dp(44),1);
             p.setMargins(dp(2),0,dp(2),0); nav.addView(b,p);
         }
         browserTab.setOnClickListener(v->show("browser"));
         mediaTab.setOnClickListener(v->{scan();show("media");});
         playerTab.setOnClickListener(v->show("player"));
+        downloadsTab.setOnClickListener(v->openDownloads());
         toolsPanel.addView(nav);
         buildProtection();
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
@@ -247,6 +262,9 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSupportMultipleWindows(true);s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
+        view.setDownloadListener((url,agent,disposition,mime,length)->handler.post(()->{
+            if(!closed&&!paused&&!tab.closed&&tab==activeTab)confirmDownload(url,disposition,mime,length);
+        }));
         view.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onCreateWindow(WebView w,boolean dialog,boolean gesture,android.os.Message result){
                 if(tab.closed)return false;
@@ -518,6 +536,11 @@ public class MainActivity extends Activity {
                 Button play=button("Abspielen",true);play.setOnClickListener(v->play(i));
                 buttons.addView(play,new LinearLayout.LayoutParams(0,dp(42),1));
             }
+            if(i.kind==MediaClassifier.Kind.VIDEO&&DownloadPolicy.allowed(i.url,null)){
+                Button download=button("Download",false);
+                download.setOnClickListener(v->confirmDownload(i.url,null,null,-1));
+                LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(0,dp(42),1);dl.setMargins(dp(4),0,0,0);buttons.addView(download,dl);
+            }
             if(i.kind!=MediaClassifier.Kind.BLOB){
                 Button c=button("Kopieren",false);c.setOnClickListener(v->copyText(i.url));
                 LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(42),1);bp.setMargins(dp(4),0,0,0);buttons.addView(c,bp);
@@ -535,6 +558,65 @@ public class MainActivity extends Activity {
         // No WebView cookies, custom authorization, or referer headers are passed.
         video.setVideoURI(Uri.parse(playerUrl));
     }
+    private void confirmDownload(String url,String disposition,String mime,long length){
+        if(closed||paused||isFinishing()||pendingDownload!=null||(downloadDialog!=null&&downloadDialog.isShowing()))return;
+        if(!DownloadPolicy.allowed(url,mime)){
+            toast(DownloadPolicy.isManifest(url,mime)?"Stream-Playlist: kein direkter Dateidownload.":"Download-Adresse nicht unterstützt.");
+            return;
+        }
+        String rawName=URLUtil.guessFileName(url,disposition,mime);
+        DownloadSpec request=new DownloadSpec(url,DownloadPolicy.safeFilename(rawName),mime,length);
+        String host=Uri.parse(url).getHost();
+        String size=length>=0?android.text.format.Formatter.formatFileSize(this,length):"Unbekannt";
+        downloadDialog=new AlertDialog.Builder(this).setTitle("Datei herunterladen?")
+            .setMessage("Datei: "+request.name+"\nQuelle: "+host+"\nGröße: "+size+"\n\n"+url+"\n\nNur herunterladen, wenn du der Quelle vertraust.")
+            .setNegativeButton("Abbrechen",null)
+            .setPositiveButton("Herunterladen",(d,w)->authorizeDownload(request)).create();
+        downloadDialog.setOnDismissListener(d->downloadDialog=null);
+        downloadDialog.show();
+    }
+
+    private void authorizeDownload(DownloadSpec request){
+        if(Build.VERSION.SDK_INT<29&&checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
+            pendingDownload=request;
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},STORAGE_PERMISSION_REQUEST);
+            return;
+        }
+        enqueueDownload(request);
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=STORAGE_PERMISSION_REQUEST)return;
+        DownloadSpec request=pendingDownload;pendingDownload=null;
+        if(request==null||closed)return;
+        if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)enqueueDownload(request);
+        else toast("Download abgebrochen.");
+    }
+
+    private void enqueueDownload(DownloadSpec spec){
+        if(closed||!DownloadPolicy.allowed(spec.url,spec.mime))return;
+        try{
+            DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+            if(manager==null){toast("Downloadmanager nicht verfügbar.");return;}
+            String file=DownloadPolicy.uniqueFilename(spec.name,System.currentTimeMillis());
+            DownloadManager.Request request=new DownloadManager.Request(Uri.parse(spec.url))
+                .setTitle(spec.name)
+                .setDescription("Downloader")
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,file)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            // Do not copy WebView cookies, session headers, referer or other authorization.
+            if(spec.mime!=null&&!spec.mime.isEmpty())request.setMimeType(spec.mime);
+            manager.enqueue(request);
+            toast("Download gestartet");
+        }catch(RuntimeException e){toast("Download konnte nicht gestartet werden.");}
+    }
+
+    private void openDownloads(){
+        try{startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
+        catch(RuntimeException e){toast("Downloads findest du im Download-Ordner.");}
+    }
+
     private void show(String tab){
         selectedTab=tab;
         if(!"player".equals(tab)&&video!=null&&video.isPlaying())video.pause();
@@ -575,6 +657,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         closed=true;handler.removeCallbacksAndMessages(null);
+        pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
         for(BrowserTab tab:new ArrayList<>(tabs)){tab.closed=true;webContainer.removeView(tab.view);tab.view.stopLoading();tab.view.destroy();}
