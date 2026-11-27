@@ -22,6 +22,11 @@ public final class MediaClassifierCheck {
         expect(true, MediaClassifier.Kind.VIDEO.playable());
         expect(true, MediaClassifier.Kind.HLS.playable());
         expect(false, MediaClassifier.Kind.DASH.playable());
-        System.out.println("16 media classification checks passed.");
+        expect(true, MediaClassifier.Kind.VIDEO.candidate());
+        expect(true, MediaClassifier.Kind.HLS.candidate());
+        expect(true, MediaClassifier.Kind.DASH.candidate());
+        expect(false, MediaClassifier.Kind.EMBED.candidate());
+        expect(false, MediaClassifier.Kind.BLOB.candidate());
+        System.out.println("21 media classification checks passed.");
     }
 }

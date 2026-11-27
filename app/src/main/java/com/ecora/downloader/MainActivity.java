@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private MediaController controls;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
-    private String selectedTab = "browser", playerUrl = "";
+    private String selectedTab = "browser";
     private long localPlayerDownloadId=-1;
     private Button externalPlayerButton;
     private boolean paused, closed;
@@ -579,14 +579,8 @@ public class MainActivity extends Activity {
         mediaPanel=vertical(); mediaPanel.setPadding(dp(14),dp(12),dp(14),dp(8));
         content.addView(mediaPanel,new FrameLayout.LayoutParams(-1,-1));
         mediaSummary=text("Noch keine Quellen erkannt",19,TEXT,true);mediaPanel.addView(mediaSummary);
-        LinearLayout actions=horizontal();Button rescan=button("Neu prüfen",true);rescan.setOnClickListener(v->scan());
-        Button copy=button("Alle kopieren",false);copy.setOnClickListener(v->{
-            StringBuilder b=new StringBuilder(); if(activeTab==null)return; for(Item i:activeTab.items.values()) if(i.kind!=MediaClassifier.Kind.BLOB) b.append(i.url).append('\n');
-            if(b.length()>0)copyText(b.toString());else toast("Keine Quellen zum Kopieren.");
-        });
-        actions.addView(rescan,new LinearLayout.LayoutParams(0,dp(45),1));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(45),1);p.setMargins(dp(7),0,0,0);actions.addView(copy,p);
-        mediaPanel.addView(actions);
+        Button rescan=button("Neu prüfen",true);rescan.setOnClickListener(v->scan());
+        mediaPanel.addView(rescan,new LinearLayout.LayoutParams(-1,dp(45)));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         results=vertical();results.setPadding(0,dp(9),0,dp(15));
         scroll.addView(results);mediaPanel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -596,7 +590,7 @@ public class MainActivity extends Activity {
     private void buildPlayer(){
         playerPanel=vertical();playerPanel.setPadding(dp(12),dp(12),dp(12),dp(12));content.addView(playerPanel,new FrameLayout.LayoutParams(-1,-1));
         playerTitle=text("Integrierter Player",19,TEXT,true);playerPanel.addView(playerTitle);
-        playerStatus=text("Wähle unter Medien eine direkt abspielbare Quelle.",12,MUTED,false);playerStatus.setPadding(0,dp(8),0,dp(12));playerPanel.addView(playerStatus);
+        playerStatus=text("Kein Video ausgewählt.",12,MUTED,false);playerStatus.setPadding(0,dp(8),0,dp(12));playerPanel.addView(playerStatus);
         FrameLayout stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
         video=new VideoView(this);stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         playerPanel.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
@@ -675,47 +669,34 @@ public class MainActivity extends Activity {
         if(activeTab!=null)refreshControls();
         if(results==null)return;
         results.removeAllViews();
-        int playable=0,playing=0;for(Item i:items.values()){if(i.kind.playable())playable++;if(i.playing)playing++;}
+        int candidates=0,playing=0;
+        for(Item i:items.values()){if(i.kind.candidate())candidates++;if(i.playing)playing++;}
         if(items.isEmpty()){
             mediaSummary.setText("Noch keine Quellen erkannt");
             TextView empty=text("Öffne eine Webseite im Browser und spiele ein Video ab. Die Liste aktualisiert sich automatisch.",14,MUTED,false);
             empty.setPadding(dp(10),dp(22),dp(10),dp(10));results.addView(empty);return;
         }
-        mediaSummary.setText(items.size()+" Medienhinweise  •  "+playable+" Kandidaten"+(playing>0?"  •  "+playing+" aktiv":""));
+        mediaSummary.setText(items.size()+" Medienhinweise  •  "+candidates+" Kandidaten"+(playing>0?"  •  "+playing+" aktiv":""));
         ArrayList<Item> ordered=new ArrayList<>(items.values());
-        ordered.sort((a,b)->Boolean.compare(b.playing,a.playing));
+        ordered.sort((a,b)->{
+            int active=Boolean.compare(b.playing,a.playing);
+            return active!=0?active:Boolean.compare(b.kind.candidate(),a.kind.candidate());
+        });
         for(Item i:ordered){
-            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(shape(CARD,BORDER,13));
-            TextView type=text(i.kind.label+(i.playing?"  •  WIRD ABGESPIELT":""),11,ACCENT,true);card.addView(type);
+            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(shape(CARD,i.kind.candidate()?ACCENT:BORDER,13));
+            TextView type=text(i.kind.label+(i.kind.candidate()?"  •  KANDIDAT":"")+(i.playing?"  •  WIRD ABGESPIELT":""),11,i.kind.candidate()||i.playing?ACCENT:MUTED,true);card.addView(type);
             card.addView(text(i.source,12,MUTED,false));
             TextView url=text(i.kind==MediaClassifier.Kind.BLOB?"Browserinterner Medienpuffer":i.url,13,TEXT,false);url.setTextIsSelectable(true);
             url.setPadding(0,dp(7),0,dp(8));card.addView(url);
-            LinearLayout buttons=horizontal();
-            if(i.kind.playable()){
-                Button play=button("Abspielen",true);play.setOnClickListener(v->play(i));
-                buttons.addView(play,new LinearLayout.LayoutParams(0,dp(42),1));
-            }
-            if(i.kind==MediaClassifier.Kind.VIDEO&&DownloadPolicy.allowed(i.url,null)){
-                Button download=button("Download",false);
-                download.setOnClickListener(v->confirmDownload(i.url,null,null,-1));
-                LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(0,dp(42),1);dl.setMargins(dp(4),0,0,0);buttons.addView(download,dl);
-            }
-            if(i.kind!=MediaClassifier.Kind.BLOB){
-                Button c=button("Kopieren",false);c.setOnClickListener(v->copyText(i.url));
-                LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(42),1);bp.setMargins(dp(4),0,0,0);buttons.addView(c,bp);
-            }
-            card.addView(buttons);
+            Button open=button("In neuem Tab öffnen",true);
+            boolean canOpen=MediaClassifier.https(i.url)&&i.kind!=MediaClassifier.Kind.BLOB;
+            open.setEnabled(canOpen);open.setAlpha(canOpen?1f:.5f);
+            open.setOnClickListener(v->openTab(i.url));
+            card.addView(open,new LinearLayout.LayoutParams(-1,dp(42)));
+            if(!canOpen&&i.kind==MediaClassifier.Kind.BLOB)
+                card.addView(text("Nur im ursprünglichen Browser-Tab verfügbar.",11,MUTED,false));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(9));results.addView(card,lp);
         }
-    }
-    private void play(Item i){
-        if(!i.kind.playable()||!MediaClassifier.https(i.url))return;
-        playerUrl=i.url;localPlayerDownloadId=-1;externalPlayerButton.setVisibility(View.GONE);
-        web.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(v=>v.pause());})()",null);
-        show("player");video.stopPlayback();playerTitle.setText("Direkte Wiedergabe");
-        playerStatus.setText("Quelle wird geladen …");
-        // No WebView cookies, custom authorization, or referer headers are passed.
-        video.setVideoURI(Uri.parse(playerUrl));
     }
     private void loadBookmarks(){
         String raw=getSharedPreferences("bookmarks",MODE_PRIVATE).getString("entries","[]");
@@ -1007,7 +988,7 @@ public class MainActivity extends Activity {
             if(mime!=null&&mime.startsWith("video/")){
                 if(web!=null)web.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(v=>v.pause());})()",null);
                 show("player");video.stopPlayback();playerTitle.setText("Heruntergeladenes Video");playerStatus.setText("Datei wird geladen …");
-                playerUrl="";localPlayerDownloadId=id;externalPlayerButton.setVisibility(View.VISIBLE);video.setVideoURI(uri);
+                localPlayerDownloadId=id;externalPlayerButton.setVisibility(View.VISIBLE);video.setVideoURI(uri);
             }else openDownloadedExternal(id);
         }catch(RuntimeException e){toast("Datei kann nicht geöffnet werden.");refreshDownloads();}
     }

@@ -9,6 +9,7 @@ final class MediaClassifier {
         final String label;
         Kind(String label) { this.label = label; }
         boolean playable() { return this == VIDEO || this == HLS; }
+        boolean candidate() { return this == VIDEO || this == HLS || this == DASH; }
     }
     static boolean https(String raw) {
         try {
