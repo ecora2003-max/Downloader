@@ -1,0 +1,72 @@
+package com.ecora.downloader;
+
+import java.net.URI;
+import java.util.Locale;
+import java.util.Objects;
+
+/** Keeps the main frame on an explicitly opened document while protection is on. */
+final class NavigationGuard {
+    private boolean enabled = true, loading;
+    private String anchor = "";
+
+    boolean enabled() { return enabled; }
+    String anchor() { return anchor; }
+
+    void setEnabled(boolean value, String currentUrl) {
+        enabled = value;
+        loading = false;
+        if (MediaClassifier.https(currentUrl)) anchor = currentUrl;
+    }
+
+    void authorize(String url) {
+        if (!MediaClassifier.https(url)) return;
+        anchor = url;
+        loading = true;
+    }
+
+    boolean allowMainFrame(String target, boolean serverRedirect) {
+        if (!MediaClassifier.https(target)) return false;
+        if (!enabled || anchor.isEmpty() || sameDocument(anchor, target)) return true;
+        // Allow canonical HTTPS redirects during an explicit load, not later script/click redirects.
+        if (loading && serverRedirect && sameSiteHost(anchor, target)) {
+            anchor = target;
+            return true;
+        }
+        return false;
+    }
+
+    void finished(String url) {
+        if (!MediaClassifier.https(url)) return;
+        if (!enabled || anchor.isEmpty() || sameDocument(anchor, url)) {
+            anchor = url;
+            loading = false;
+        }
+    }
+
+    private static boolean sameDocument(String first, String second) {
+        try {
+            URI a = new URI(first), b = new URI(second);
+            return a.getHost().equalsIgnoreCase(b.getHost())
+                && port(a) == port(b)
+                && path(a).equals(path(b))
+                && Objects.equals(a.getRawQuery(), b.getRawQuery());
+        } catch (Exception e) { return false; }
+    }
+
+    private static boolean sameSiteHost(String first, String second) {
+        try {
+            URI a = new URI(first), b = new URI(second);
+            return host(a).equals(host(b)) && port(a) == port(b);
+        } catch (Exception e) { return false; }
+    }
+
+    private static String host(URI u) {
+        String host = u.getHost().toLowerCase(Locale.ROOT);
+        return host.startsWith("www.") ? host.substring(4) : host;
+    }
+    private static int port(URI u) { return u.getPort() == -1 ? 443 : u.getPort(); }
+    private static String path(URI u) {
+        String path = u.getRawPath();
+        return path == null || path.isEmpty() ? "/" : path;
+    }
+}

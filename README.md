@@ -25,3 +25,12 @@ mkdir -p /tmp/downloader-tests
 javac -d /tmp/downloader-tests app/src/main/java/com/ecora/downloader/MediaClassifier.java tools/MediaClassifierCheck.java
 java -cp /tmp/downloader-tests com.ecora.downloader.MediaClassifierCheck
 ```
+
+## Pop-up-Blocker und Seitenschutz (0.2.0)
+Neue Fenster und Tabs werden grundsätzlich abgelehnt, bevor sie geöffnet werden. Der standardmäßig aktivierte Seitenschutz sperrt zusätzlich Wechsel des obersten HTML-Dokuments. Adressleiste und Zurück-/Vorwärts-Buttons gelten als ausdrücklich gewollte Navigation; beim Laden bleiben zunächst HTTPS-Serverweiterleitungen innerhalb desselben Hosts (inkl. www-Variante) erlaubt. Der Schalter **Seitenschutz** erlaubt normale Navigation auf der Webseite, ohne die Pop-up-Sperre aufzuheben. Der Zähler erfasst erkannte blockierte Versuche, nicht automatisch alle vom WebView selbst abgewehrten Versuche. Iframes und Medienressourcen bleiben unabhängig vom Seitenschutz ladbar. Bei Navigationen, die WebView erst nach dem Start meldet, wird die bisherige Seite nach Möglichkeit wiederhergestellt (ggf. durch erneutes Laden); reine In-Page-/SPA-Änderungen können nicht zuverlässig abgefangen werden.
+
+Zusätzlich lässt sich die Logik prüfen:
+```sh
+javac -d /tmp/downloader-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,NavigationGuard}.java tools/NavigationGuardCheck.java
+java -cp /tmp/downloader-tests com.ecora.downloader.NavigationGuardCheck
+```
