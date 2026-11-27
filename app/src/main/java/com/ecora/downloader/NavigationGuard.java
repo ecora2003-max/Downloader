@@ -6,11 +6,17 @@ import java.util.Objects;
 
 /** Keeps the main frame on an explicitly opened document while protection is on. */
 final class NavigationGuard {
-    private boolean enabled = true, loading;
+    private boolean enabled = true, internalAllowed = true, loading;
     private String anchor = "";
 
     boolean enabled() { return enabled; }
     String anchor() { return anchor; }
+    boolean internalAllowed() { return internalAllowed; }
+    void setInternalAllowed(boolean value, String currentUrl) {
+        internalAllowed = value;
+        loading = false;
+        if (MediaClassifier.https(currentUrl)) anchor = currentUrl;
+    }
 
     void setEnabled(boolean value, String currentUrl) {
         enabled = value;
@@ -27,6 +33,7 @@ final class NavigationGuard {
     boolean allowMainFrame(String target, boolean serverRedirect) {
         if (!MediaClassifier.https(target)) return false;
         if (!enabled || anchor.isEmpty() || sameDocument(anchor, target)) return true;
+        if (internalAllowed && sameSiteHost(anchor, target)) return true;
         // Allow canonical HTTPS redirects during an explicit load, not later script/click redirects.
         if (loading && serverRedirect && sameSiteHost(anchor, target)) {
             anchor = target;
@@ -35,9 +42,15 @@ final class NavigationGuard {
         return false;
     }
 
+    void started(String url) {
+        if (MediaClassifier.https(url) && allowMainFrame(url, false)) {
+            anchor = url;
+        }
+    }
+
     void finished(String url) {
         if (!MediaClassifier.https(url)) return;
-        if (!enabled || anchor.isEmpty() || sameDocument(anchor, url)) {
+        if (!enabled || anchor.isEmpty() || sameDocument(anchor, url) || (internalAllowed && sameSiteHost(anchor, url))) {
             anchor = url;
             loading = false;
         }

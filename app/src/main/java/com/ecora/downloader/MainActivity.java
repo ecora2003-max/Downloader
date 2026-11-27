@@ -1,6 +1,7 @@
 package com.ecora.downloader;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -21,34 +22,50 @@ import org.json.*;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Date;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.io.ByteArrayInputStream;
+import android.view.ViewGroup;
 
 public class MainActivity extends Activity {
     private static final int BG = Color.rgb(16,22,29), CARD = Color.rgb(28,38,48),
             ACCENT = Color.rgb(107,226,208), TEXT = Color.rgb(236,246,250),
             MUTED = Color.rgb(154,172,184), BORDER = Color.rgb(58,76,89);
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
-    private final NavigationGuard guard = new NavigationGuard();
-    private FrameLayout content, fullscreen;
-    private LinearLayout browserPanel, mediaPanel, playerPanel, results;
+    private static final int MAX_TABS = 12, MAX_PROBES = 3;
+    private final ArrayList<BrowserTab> tabs = new ArrayList<>();
+    private final HashSet<WebView> popupProbes = new HashSet<>();
+    private BrowserTab activeTab;
+    private final class BrowserTab {
+        WebView view;
+        final NavigationGuard guard = new NavigationGuard();
+        final BlockedLog log = new BlockedLog();
+        final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
+        String page = "", title = "";
+        boolean recovering, closed;
+        volatile int generation;
+    }
+    private FrameLayout content, fullscreen, webContainer;
+    private LinearLayout browserPanel, mediaPanel, playerPanel, results, tabsRow, toolsPanel;
     private EditText address;
-    private TextView status, mediaSummary, playerTitle, playerStatus;
-    private Button browserTab, mediaTab, playerTab, back, forward, protectionButton;
-    private TextView blockedLabel;
-    private int blockedAttempts;
-    private boolean recovering;
+    private TextView mediaSummary, playerTitle, playerStatus;
+    private Button browserTab, mediaTab, playerTab, back, forward, protectionButton, internalButton, blockedLabel, foldButton;
+    private boolean toolsExpanded = true;
+    private BaseAdapter logAdapter;
+    private BrowserTab loggedTab;
     private WebView web;
     private VideoView video;
     private MediaController controls;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
-    private String currentPage = "", selectedTab = "browser", playerUrl = "";
+    private String selectedTab = "browser", playerUrl = "";
     private boolean paused, closed;
-    private volatile int generation;
     private final Runnable poll = new Runnable() {
         public void run() {
             if (closed) return;
-            if (!paused && !currentPage.isEmpty()) scan();
+            if (!paused && activeTab != null && !activeTab.page.isEmpty()) scan();
             handler.postDelayed(this, 1700);
         }
     };
@@ -82,10 +99,13 @@ public class MainActivity extends Activity {
         fullscreen = new FrameLayout(this); fullscreen.setBackgroundColor(Color.BLACK);
         fullscreen.setVisibility(View.GONE); all.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
 
-        LinearLayout header = vertical(); header.setPadding(dp(16),dp(14),dp(16),dp(10));
-        TextView name = text("Downloader",22,TEXT,true); header.addView(name);
-        header.addView(text("BROWSER  /  VIDEOERKENNUNG",11,ACCENT,true));
-        root.addView(header);
+        LinearLayout tabBar=horizontal();tabBar.setPadding(dp(8),dp(6),dp(8),dp(4));tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);
+        tabsRow=horizontal();tabScroll.addView(tabsRow,new HorizontalScrollView.LayoutParams(-2,-1));
+        tabBar.addView(tabScroll,new LinearLayout.LayoutParams(0,dp(40),1));
+        Button newTab=button("+",false);newTab.setContentDescription("Neuer Tab");
+        newTab.setOnClickListener(v->openTab(null));tabBar.addView(newTab,new LinearLayout.LayoutParams(dp(44),dp(40)));
+        root.addView(tabBar);
         LinearLayout bar = horizontal(); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(2),dp(12),dp(9));
         back = button("‹",false); forward = button("›",false);
@@ -103,9 +123,15 @@ public class MainActivity extends Activity {
         address.setOnEditorActionListener((t,a,e)->{navigate();return true;});
         Button go = button("Los",true); go.setOnClickListener(v->navigate());
         bar.addView(go,new LinearLayout.LayoutParams(dp(60),dp(46))); root.addView(bar);
-        status = text("Gib eine HTTPS-Webadresse ein.",12,MUTED,false);
-        status.setPadding(dp(16),0,dp(16),dp(8)); root.addView(status);
-
+        LinearLayout foldRow=horizontal();foldRow.setGravity(Gravity.CENTER_VERTICAL);foldRow.setPadding(dp(12),0,dp(12),dp(5));
+        foldButton=button("Werkzeuge ▲",false);foldButton.setOnClickListener(v->{
+            toolsExpanded=!toolsExpanded;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);
+            if(!toolsExpanded)show("browser");
+            refreshControls();
+        });
+        foldRow.addView(foldButton,new LinearLayout.LayoutParams(0,dp(36),1));
+        root.addView(foldRow);
+        toolsPanel=vertical();root.addView(toolsPanel);
         LinearLayout nav = horizontal(); nav.setPadding(dp(12),0,dp(12),dp(8));
         browserTab=button("Browser",true); mediaTab=button("Medien 0",false); playerTab=button("Player",false);
         for(Button b:new Button[]{browserTab,mediaTab,playerTab}) {
@@ -115,110 +141,277 @@ public class MainActivity extends Activity {
         browserTab.setOnClickListener(v->show("browser"));
         mediaTab.setOnClickListener(v->{scan();show("media");});
         playerTab.setOnClickListener(v->show("player"));
-        root.addView(nav);
+        toolsPanel.addView(nav);
+        buildProtection();
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        buildBrowser(); buildMedia(); buildPlayer(); show("browser");
+        buildBrowser(); buildMedia(); buildPlayer(); openTab(null);
         handler.postDelayed(poll,1000);
     }
 
-    private void buildBrowser() {
-        browserPanel=vertical(); content.addView(browserPanel,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout info=vertical(); info.setPadding(dp(18),dp(10),dp(18),dp(10));
-        info.setBackgroundColor(CARD);
-        LinearLayout protectRow=horizontal();protectRow.setGravity(Gravity.CENTER_VERTICAL);
+    private void buildProtection() {
+        LinearLayout info=vertical();info.setPadding(dp(12),dp(2),dp(12),dp(8));info.setBackgroundColor(CARD);
+        LinearLayout protectRow=horizontal();
         protectionButton=button("Seitenschutz: AN",true);
-        protectionButton.setContentDescription("Seitenschutz ein- oder ausschalten");
         protectionButton.setOnClickListener(v->{
-            guard.setEnabled(!guard.enabled(),web.getUrl());
-            recovering=false;
-            protectionButton.setText(guard.enabled()?"Seitenschutz: AN":"Seitenschutz: AUS");
-            styleButton(protectionButton,guard.enabled());
-            toast(guard.enabled()?"Seitennavigation gesperrt":"Seitennavigation erlaubt; Pop-ups bleiben blockiert");
+            if(activeTab==null)return;
+            activeTab.guard.setEnabled(!activeTab.guard.enabled(),activeTab.page);
+            activeTab.recovering=false;refreshControls();
         });
-        protectRow.addView(protectionButton,new LinearLayout.LayoutParams(0,dp(38),1));
-        blockedLabel=text("0 blockiert",12,MUTED,false);
-        blockedLabel.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(dp(108),dp(38));labelParams.setMargins(dp(8),0,0,0);
+        protectRow.addView(protectionButton,new LinearLayout.LayoutParams(0,dp(42),1));
+        blockedLabel=button("0 blockiert ›",false);
+        blockedLabel.setOnClickListener(v->{if(activeTab!=null)showLog(activeTab);});
+        LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(dp(118),dp(42));labelParams.setMargins(dp(6),0,0,0);
         protectRow.addView(blockedLabel,labelParams);info.addView(protectRow);
-        TextView help=text("Pop-ups werden abgefangen. Schalte den Seitenschutz aus, wenn du innerhalb der Webseite navigieren möchtest.",12,MUTED,false);
-        help.setPadding(0,dp(7),0,0);info.addView(help);
-        browserPanel.addView(info);
-        web=new WebView(this); web.setBackgroundColor(BG);
-        WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
+        internalButton=button("Interne Seitenwechsel: AN",true);
+        internalButton.setOnClickListener(v->{
+            if(activeTab==null)return;
+            activeTab.guard.setInternalAllowed(!activeTab.guard.internalAllowed(),activeTab.page);
+            activeTab.recovering=false;refreshControls();
+        });
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,dp(38));ip.setMargins(0,dp(6),0,0);
+        info.addView(internalButton,ip);toolsPanel.addView(info);
+    }
+
+    private void buildBrowser() {
+        browserPanel=vertical();content.addView(browserPanel,new FrameLayout.LayoutParams(-1,-1));
+        webContainer=new FrameLayout(this);browserPanel.addView(webContainer,new LinearLayout.LayoutParams(-1,0,1));
+    }
+
+    private void openTab(String url) {
+        if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
+        BrowserTab tab=new BrowserTab();
+        tab.view=createWeb(tab);tabs.add(tab);
+        webContainer.addView(tab.view,new FrameLayout.LayoutParams(-1,-1));
+        selectTab(tab);
+        if(url!=null&&MediaClassifier.https(url)){tab.guard.authorize(url);tab.page=url;address.setText(url);tab.view.loadUrl(url);}
+        else if(tabs.size()>1)address.requestFocus();
+    }
+
+    private void selectTab(BrowserTab tab) {
+        if(tab.closed)return;
+        if(customView!=null)exitFullscreen();
+        if(activeTab!=null&&activeTab!=tab){
+            activeTab.view.onPause();activeTab.view.setVisibility(View.GONE);
+        }
+        activeTab=tab;web=tab.view;web.setVisibility(View.VISIBLE);if(!paused)web.onResume();
+        address.setText(tab.page);address.clearFocus();
+        show("browser");refreshTabs();refreshControls();updateResults();scan();
+    }
+
+    private void closeTab(BrowserTab tab){
+        if(tab.closed)return;
+        if(activeTab==tab&&customView!=null)exitFullscreen();
+        int index=tabs.indexOf(tab);tabs.remove(tab);tab.closed=true;
+        boolean wasActive=activeTab==tab;
+        if(wasActive){activeTab=null;web=null;}
+        webContainer.removeView(tab.view);tab.view.stopLoading();tab.view.destroy();
+        if(wasActive){
+            if(tabs.isEmpty())openTab(null);
+            else selectTab(tabs.get(Math.min(index,tabs.size()-1)));
+        }else refreshTabs();
+    }
+
+    private void refreshTabs(){
+        if(tabsRow==null||closed)return;
+        tabsRow.removeAllViews();
+        for(BrowserTab tab:tabs){
+            LinearLayout cell=horizontal();cell.setBackground(shape(tab==activeTab?ACCENT:CARD,BORDER,9));
+            String title=tab.title;
+            if(title.isEmpty()&&!tab.page.isEmpty())title=Uri.parse(tab.page).getHost();
+            if(title==null||title.isEmpty())title="Neuer Tab";
+            Button select=button(title,tab==activeTab);select.setSingleLine();select.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            select.setOnClickListener(v->selectTab(tab));
+            cell.addView(select,new LinearLayout.LayoutParams(dp(112),dp(38)));
+            Button close=button("×",tab==activeTab);close.setContentDescription("Tab schließen");close.setOnClickListener(v->closeTab(tab));
+            cell.addView(close,new LinearLayout.LayoutParams(dp(32),dp(38)));
+            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMargins(0,0,dp(5),0);tabsRow.addView(cell,cp);
+        }
+    }
+
+    private void refreshControls(){
+        if(activeTab==null)return;
+        BrowserTab tab=activeTab;
+        protectionButton.setText(tab.guard.enabled()?"Seitenschutz: AN":"Seitenschutz: AUS");styleButton(protectionButton,tab.guard.enabled());
+        internalButton.setText(tab.guard.internalAllowed()?"Interne Seitenwechsel: AN":"Interne Seitenwechsel: AUS");
+        styleButton(internalButton,tab.guard.internalAllowed());internalButton.setEnabled(tab.guard.enabled());internalButton.setAlpha(tab.guard.enabled()?1f:.5f);
+        blockedLabel.setText(tab.log.count()+" blockiert ›");
+        foldButton.setText(toolsExpanded?"Werkzeuge ▲":"Werkzeuge ▼   •   "+tab.log.count()+" blockiert  •  "+tab.items.size()+" Medien");
+        back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
+    }
+
+    private WebView createWeb(final BrowserTab tab) {
+        WebView view=new WebView(this);view.setBackgroundColor(BG);
+        WebSettings s=view.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSupportMultipleWindows(true);s.setSafeBrowsingEnabled(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        web.setWebChromeClient(new WebChromeClient(){
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
+        view.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onCreateWindow(WebView w,boolean dialog,boolean gesture,android.os.Message result){
-                // No second WebView or tab is created, so there is nothing to close.
-                recordBlocked();
-                return false;
+                if(tab.closed)return false;
+                BlockedLog.Entry entry=recordBlocked(tab,null,"Pop-up");
+                return capturePopup(tab,entry,result);
+            }
+            @Override public void onReceivedTitle(WebView w,String title){
+                if(tab.closed)return;
+                tab.title=title==null?"":title;refreshTabs();
             }
             @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
             @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
             @Override public void onShowCustomView(View v,CustomViewCallback c){
-                if(customView!=null){c.onCustomViewHidden();return;}
-                customView=v;customCallback=c;fullscreen.addView(v,new FrameLayout.LayoutParams(-1,-1));
-                fullscreen.setVisibility(View.VISIBLE);
+                if(tab!=activeTab||customView!=null){c.onCustomViewHidden();return;}
+                customView=v;customCallback=c;fullscreen.addView(v,new FrameLayout.LayoutParams(-1,-1));fullscreen.setVisibility(View.VISIBLE);
             }
-            @Override public void onHideCustomView(){exitFullscreen();}
+            @Override public void onHideCustomView(){if(tab==activeTab)exitFullscreen();}
         });
-        web.setWebViewClient(new WebViewClient(){
+        view.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
                 String url=req.getUrl().toString();
-                if(!req.isForMainFrame()) return !MediaClassifier.https(url);
-                if(!guard.allowMainFrame(url,req.isRedirect())){
-                    recordBlocked();
-                    return true;
+                if(!req.isForMainFrame())return !MediaClassifier.https(url);
+                if(!tab.guard.allowMainFrame(url,req.isRedirect())){
+                    recordBlocked(tab,url,"Weiterleitung");return true;
                 }
                 return false;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
                 String url=req.getUrl().toString();
                 MediaClassifier.Kind kind=MediaClassifier.networkKind(url);
-                final int g=generation;
-                if(kind!=null) handler.post(()->{if(!closed&&g==generation&&!currentPage.isEmpty())add(url,kind,"Netzwerkanfrage",false);});
+                final int g=tab.generation;
+                if(kind!=null)handler.post(()->{
+                    if(!closed&&!tab.closed&&g==tab.generation&&!tab.page.isEmpty()){
+                        if(upsert(tab,url,kind,"Netzwerkanfrage",false)&&tab==activeTab)updateResults();
+                    }
+                });
                 return null;
             }
             @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){
-                if(!guard.allowMainFrame(url,false)){
-                    // Fallback for navigations not sent to shouldOverrideUrlLoading (e.g. some POSTs).
-                    recordBlocked();w.stopLoading();
-                    String restore=guard.anchor();
-                    if(!recovering&&guard.enabled()&&MediaClassifier.https(restore)){
-                        recovering=true;status.setText("Weiterleitung gestoppt · Seite wird wiederhergestellt");
-                        handler.post(()->{if(!closed&&recovering&&guard.enabled()&&restore.equals(guard.anchor()))w.loadUrl(restore);});
+                if(tab.closed)return;
+                if(!tab.guard.allowMainFrame(url,false)){
+                    recordBlocked(tab,url,"Weiterleitung");w.stopLoading();
+                    String restore=tab.guard.anchor();
+                    if(!tab.recovering&&tab.guard.enabled()&&MediaClassifier.https(restore)){
+                        tab.recovering=true;
+                        handler.post(()->{if(!closed&&!tab.closed&&tab.recovering&&tab.guard.enabled()&&restore.equals(tab.guard.anchor()))w.loadUrl(restore);});
                     }
                     return;
                 }
-                generation++;currentPage=url;items.clear();updateResults();
-                address.setText(url);status.setText("Seite wird geladen …");
+                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();
+                if(tab==activeTab){if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
+                refreshTabs();
             }
             @Override public void onPageFinished(WebView w,String url){
-                if(MediaClassifier.https(url)&&guard.allowMainFrame(url,false)){
-                    guard.finished(url);recovering=false;
-                    currentPage=url;address.setText(url);status.setText("Erkennung läuft • Medien-Tab zeigt Treffer");scan();
+                if(tab.closed)return;
+                if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
+                    tab.guard.finished(url);tab.recovering=false;tab.page=url;
+                    if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();}
                 }
-                back.setEnabled(w.canGoBack());forward.setEnabled(w.canGoForward());
+                if(tab==activeTab)refreshControls();refreshTabs();
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError err){
-                if(r.isForMainFrame()) status.setText("Seite konnte nicht geladen werden.");
+                if(r.isForMainFrame()&&tab==activeTab)toast("Seite konnte nicht geladen werden.");
             }
         });
-        browserPanel.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        return view;
+    }
+
+    // A popup is never shown. Probe only the URL reported by WebView; deny all network,
+    // scripts, storage and file access, and dispose the probe promptly.
+    private boolean capturePopup(BrowserTab tab,BlockedLog.Entry entry,android.os.Message result){
+        if(closed||popupProbes.size()>=MAX_PROBES||result==null||!(result.obj instanceof WebView.WebViewTransport))return false;
+        WebView probe=new WebView(this);
+        WebSettings settings=probe.getSettings();
+        settings.setJavaScriptEnabled(false);settings.setBlockNetworkLoads(true);settings.setDomStorageEnabled(false);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setSupportMultipleWindows(false);settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setSafeBrowsingEnabled(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(probe,false);
+        probe.setVisibility(View.GONE);popupProbes.add(probe);
+        webContainer.addView(probe,new FrameLayout.LayoutParams(1,1));
+        probe.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
+            @Override public boolean onCreateWindow(WebView w,boolean d,boolean g,android.os.Message m){return false;}
+        });
+        probe.setWebViewClient(new WebViewClient(){
+            private void capture(String url){
+                if(MediaClassifier.https(url))handler.post(()->{
+                    if(!closed&&!tab.closed&&popupProbes.contains(probe)){
+                        tab.log.identify(entry,url);refreshLog(tab);disposeProbe(probe);
+                    }
+                });
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){if(req.isForMainFrame())capture(req.getUrl().toString());return true;}
+            @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){if(popupProbes.contains(probe)){capture(url);w.stopLoading();}}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
+                if(req.isForMainFrame())capture(req.getUrl().toString());
+                return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        ((WebView.WebViewTransport)result.obj).setWebView(probe);result.sendToTarget();
+        handler.postDelayed(()->disposeProbe(probe),1800);
+        return true;
+    }
+
+    private void disposeProbe(WebView probe){
+        if(!popupProbes.remove(probe))return;
+        webContainer.removeView(probe);
+        probe.stopLoading();probe.destroy();
+    }
+
+    private BlockedLog.Entry recordBlocked(BrowserTab tab,String url,String reason){
+        BlockedLog.Entry entry=tab.log.add(url,reason);
+        if(tab==activeTab)refreshControls();refreshLog(tab);
+        return entry;
+    }
+    private void refreshLog(BrowserTab tab){if(loggedTab==tab&&logAdapter!=null)logAdapter.notifyDataSetChanged();}
+    private void showLog(BrowserTab tab){
+        loggedTab=tab;
+        LinearLayout body=vertical();body.setPadding(dp(14),0,dp(14),dp(8));
+        ListView list=new ListView(this);list.setDividerHeight(dp(1));
+        TextView empty=text("Keine blockierten Versuche",14,MUTED,false);empty.setGravity(Gravity.CENTER);body.addView(empty,new LinearLayout.LayoutParams(-1,-2));
+        list.setEmptyView(empty);
+        logAdapter=new BaseAdapter(){
+            private List<BlockedLog.Entry> entries=tab.log.snapshot();
+            @Override public void notifyDataSetChanged(){entries=tab.log.snapshot();super.notifyDataSetChanged();}
+            @Override public boolean areAllItemsEnabled(){return false;}
+            public int getCount(){return entries.size();}
+            public Object getItem(int p){return entries.get(p);}
+            public long getItemId(int p){return p;}
+            @Override public boolean isEnabled(int p){return entries.get(p).openable();}
+            public View getView(int p,View old,ViewGroup parent){
+                BlockedLog.Entry e=entries.get(p);
+                LinearLayout row=vertical();row.setPadding(dp(7),dp(12),dp(7),dp(12));
+                String time=new SimpleDateFormat("HH:mm:ss",Locale.GERMANY).format(new Date(e.time));
+                row.addView(text(e.reason+"  •  "+time,12,ACCENT,true));
+                row.addView(text(e.url==null?"Zieladresse nicht verfügbar":e.url,13,TEXT,false));
+                if(e.openable())row.addView(text("In neuem Tab öffnen ›",12,ACCENT,false));
+                return row;
+            }
+        };
+        list.setAdapter(logAdapter);body.addView(list,new LinearLayout.LayoutParams(-1,dp(Math.min(420,Math.max(120,getResources().getConfiguration().screenHeightDp-200)))));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Blockierte Links").setView(body)
+            .setPositiveButton("Schließen",null).setNeutralButton("Leeren",null).create();
+        list.setOnItemClickListener((parent,row,pos,id)->{
+            BlockedLog.Entry e=(BlockedLog.Entry)logAdapter.getItem(pos);
+            if(!e.openable())return;String url=e.url;
+            new AlertDialog.Builder(this).setTitle("In neuem Tab öffnen?")
+                .setMessage(url+"\n\nDiese Adresse wurde zuvor blockiert. Öffne sie nur, wenn du ihr vertraust.")
+                .setNegativeButton("Abbrechen",null).setPositiveButton("Öffnen",(d,w)->{
+                    if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
+                    dialog.dismiss();openTab(url);
+                }).show();
+        });
+        dialog.setOnDismissListener(d->{loggedTab=null;logAdapter=null;});dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
     }
 
     private void buildMedia(){
         mediaPanel=vertical(); mediaPanel.setPadding(dp(14),dp(12),dp(14),dp(8));
         content.addView(mediaPanel,new FrameLayout.LayoutParams(-1,-1));
         mediaSummary=text("Noch keine Quellen erkannt",19,TEXT,true);mediaPanel.addView(mediaSummary);
-        TextView note=text("Treffer aus HTML und Medienanfragen. Nicht jeder Treffer ist ein abspielbares Video.",12,MUTED,false);
-        note.setPadding(0,dp(5),0,dp(9));mediaPanel.addView(note);
         LinearLayout actions=horizontal();Button rescan=button("Neu prüfen",true);rescan.setOnClickListener(v->scan());
         Button copy=button("Alle kopieren",false);copy.setOnClickListener(v->{
-            StringBuilder b=new StringBuilder(); for(Item i:items.values()) if(i.kind!=MediaClassifier.Kind.BLOB) b.append(i.url).append('\n');
+            StringBuilder b=new StringBuilder(); if(activeTab==null)return; for(Item i:activeTab.items.values()) if(i.kind!=MediaClassifier.Kind.BLOB) b.append(i.url).append('\n');
             if(b.length()>0)copyText(b.toString());else toast("Keine Quellen zum Kopieren.");
         });
         actions.addView(rescan,new LinearLayout.LayoutParams(0,dp(45),1));
@@ -252,11 +445,8 @@ public class MainActivity extends Activity {
         if(!url.contains("://"))url="https://"+url;
         if(!MediaClassifier.https(url)){toast("Bitte eine gültige HTTPS-Adresse eingeben.");return;}
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
-        address.clearFocus();show("browser");recovering=false;guard.authorize(url);web.loadUrl(url);
-    }
-    private void recordBlocked(){
-        blockedAttempts++;
-        if(blockedLabel!=null)blockedLabel.setText(blockedAttempts+" blockiert");
+        if(activeTab==null)return;
+        address.clearFocus();show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
     }
     private void stepHistory(int offset){
         if(web==null)return;
@@ -265,13 +455,14 @@ public class MainActivity extends Activity {
         if(index<0||index>=list.getSize())return;
         String url=list.getItemAtIndex(index).getUrl();
         if(!MediaClassifier.https(url))return;
-        recovering=false;guard.authorize(url);show("browser");web.goBackOrForward(offset);
+        activeTab.recovering=false;activeTab.guard.authorize(url);show("browser");web.goBackOrForward(offset);
     }
     private void scan(){
-        if(web==null||closed||currentPage.isEmpty())return;
-        int g=generation;
-        web.evaluateJavascript(detector,value->{
-            if(closed||g!=generation||value==null||"null".equals(value)) return;
+        BrowserTab tab=activeTab;
+        if(tab==null||closed||tab.page.isEmpty())return;
+        int g=tab.generation;
+        tab.view.evaluateJavascript(detector,value->{
+            if(closed||tab.closed||g!=tab.generation||value==null||"null".equals(value)) return;
             try {
                 Object decoded=new JSONTokener(value).nextValue();
                 if(!(decoded instanceof String))return;
@@ -284,17 +475,15 @@ public class MainActivity extends Activity {
                     MediaClassifier.Kind kind=MediaClassifier.domKind(url,tag);
                     if(kind==null)continue;
                     if(o.optBoolean("playing")) active.add(url);
-                    changed |= upsert(url,kind,"video".equals(tag)?"HTML-Video":"iframe".equals(tag)?"Eingebettetes Dokument":"HTML-Link",o.optBoolean("playing"));
+                    changed |= upsert(tab,url,kind,"video".equals(tag)?"HTML-Video":"iframe".equals(tag)?"Eingebettetes Dokument":"HTML-Link",o.optBoolean("playing"));
                 }
-                for(Item i:items.values()) { boolean now=active.contains(i.url); if(i.playing!=now){i.playing=now;changed=true;} }
-                if(changed)updateResults();
+                for(Item i:tab.items.values()) { boolean now=active.contains(i.url); if(i.playing!=now){i.playing=now;changed=true;} }
+                if(changed&&tab==activeTab)updateResults();
             }catch(JSONException ignored){}
         });
     }
-    private void add(String url,MediaClassifier.Kind kind,String source,boolean playing){
-        if(upsert(url,kind,source,playing))updateResults();
-    }
-    private boolean upsert(String url,MediaClassifier.Kind kind,String source,boolean playing){
+    private boolean upsert(BrowserTab tab,String url,MediaClassifier.Kind kind,String source,boolean playing){
+        LinkedHashMap<String,Item> items=tab.items;
         // Keep candidates separate and do not persist media URLs or forward credentials.
         Item old=items.get(url);
         if(old==null){if(items.size()>=300)return false;items.put(url,new Item(url,kind,source,playing));return true;}
@@ -304,7 +493,9 @@ public class MainActivity extends Activity {
         return false;
     }
     private void updateResults(){
+        LinkedHashMap<String,Item> items=activeTab==null?new LinkedHashMap<>():activeTab.items;
         if(mediaTab!=null) mediaTab.setText("Medien "+items.size());
+        if(activeTab!=null)refreshControls();
         if(results==null)return;
         results.removeAllViews();
         int playable=0,playing=0;for(Item i:items.values()){if(i.kind.playable())playable++;if(i.playing)playing++;}
@@ -378,8 +569,15 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(customView!=null){exitFullscreen();return;}
         if(!"browser".equals(selectedTab)){show("browser");return;}
-        if(web.canGoBack()){stepHistory(-1);return;}
+        if(web!=null&&web.canGoBack()){stepHistory(-1);return;}
+        if(tabs.size()>1&&activeTab!=null){closeTab(activeTab);return;}
         super.onBackPressed();
     }
-    @Override protected void onDestroy(){closed=true;handler.removeCallbacksAndMessages(null);if(video!=null)video.stopPlayback();if(web!=null){web.stopLoading();web.destroy();}super.onDestroy();}
+    @Override protected void onDestroy(){
+        closed=true;handler.removeCallbacksAndMessages(null);
+        if(video!=null)video.stopPlayback();
+        for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
+        for(BrowserTab tab:new ArrayList<>(tabs)){tab.closed=true;webContainer.removeView(tab.view);tab.view.stopLoading();tab.view.destroy();}
+        tabs.clear();super.onDestroy();
+    }
 }

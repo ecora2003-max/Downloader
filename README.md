@@ -34,3 +34,18 @@ Zusätzlich lässt sich die Logik prüfen:
 javac -d /tmp/downloader-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,NavigationGuard}.java tools/NavigationGuardCheck.java
 java -cp /tmp/downloader-tests com.ecora.downloader.NavigationGuardCheck
 ```
+
+## 0.3.0 – Tabs, Blockierprotokoll und kompakter Browser
+- Tabs behalten ihre eigene WebView, Fundliste, Navigation und Schutzeinstellungen. Mit + öffnen und × schließen (maximal 12 Tabs).
+- **Seitenschutz** blockiert externe Navigation; **Interne Seitenwechsel** sind standardmäßig erlaubt (gleicher HTTPS-Host einschließlich www-Variante und Port, nicht beliebige Subdomains). Bei ausgeschalteten internen Wechseln bleibt das geöffnete Dokument wie in 0.2.0 fixiert.
+- Auf den Blockierzähler tippen: bis zu 500 letzte Ereignisse je Tab, Uhrzeit, Zieladresse sofern bekannt, Grund und gezieltes Öffnen eines HTTPS-Links nach Bestätigung im neuen Tab.
+- Pop-up-Zielerfassung verwendet vorübergehend eine unsichtbare WebView ohne Netzwerkzugriff, Skripte oder Dateizugriff. Sie wird nach der Erfassung bzw. spätestens nach 1,8 Sekunden entsorgt. Unbekannte Zieladressen bleiben als solche gekennzeichnet. Es wird kein Pop-up im ursprünglichen Tab angezeigt.
+- Werkzeuge lassen sich einklappen. Titel und dauerhafte Erklärungstexte im Browser wurden entfernt. Das Protokoll ist flüchtig und lokal; nicht automatisch vom WebView gemeldete Blockierungen können nicht erfasst werden.
+
+Die bisherigen Tests wurden um den Blockierprotokoll-Test ergänzt:
+```sh
+javac -d /tmp/downloader-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,NavigationGuard,BlockedLog}.java tools/{MediaClassifierCheck,NavigationGuardCheck,BlockedLogCheck}.java
+java -cp /tmp/downloader-tests com.ecora.downloader.MediaClassifierCheck
+java -cp /tmp/downloader-tests com.ecora.downloader.NavigationGuardCheck
+java -cp /tmp/downloader-tests com.ecora.downloader.BlockedLogCheck
+```
