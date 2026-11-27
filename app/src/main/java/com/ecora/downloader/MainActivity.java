@@ -6,6 +6,10 @@ import android.app.DownloadManager;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.content.res.ColorStateList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.os.Build;
 import android.os.Environment;
 import android.content.ClipData;
@@ -60,11 +64,38 @@ public class MainActivity extends Activity {
         volatile int generation;
     }
     private FrameLayout content, fullscreen, webContainer;
-    private LinearLayout browserPanel, mediaPanel, playerPanel, results, tabsRow, toolsPanel;
+    private LinearLayout browserPanel, mediaPanel, playerPanel, downloadsPanel, results, tabsRow, toolsPanel;
     private EditText address;
     private TextView mediaSummary, playerTitle, playerStatus;
     private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, protectionButton, internalButton, blockedLabel, foldButton;
     private boolean toolsExpanded = true;
+    private TextView downloadsSummary;
+    private ListView downloadsList;
+    private final ArrayList<DownloadRow> downloadRows=new ArrayList<>();
+    private BaseAdapter downloadAdapter;
+    private final ExecutorService downloadReader=Executors.newSingleThreadExecutor();
+    private boolean queryingDownloads;
+    private final Runnable downloadPoll=new Runnable(){
+        @Override public void run(){
+            if(closed||paused||!"downloads".equals(selectedTab))return;
+            refreshDownloads();
+            handler.postDelayed(this,1000);
+        }
+    };
+    private static final class DownloadRow {
+        final long id,done,total,modified;
+        final int status,reason;
+        final String name,mime;
+        DownloadRow(long id,String name,String mime,int status,int reason,long done,long total,long modified){
+            this.id=id;this.name=name;this.mime=mime;this.status=status;this.reason=reason;this.done=done;this.total=total;this.modified=modified;
+        }
+        boolean complete(){return status==DownloadManager.STATUS_SUCCESSFUL;}
+        boolean active(){return status==DownloadManager.STATUS_PENDING||status==DownloadManager.STATUS_RUNNING||status==DownloadManager.STATUS_PAUSED;}
+        boolean same(DownloadRow other){
+            return id==other.id&&status==other.status&&reason==other.reason&&done==other.done&&total==other.total&&modified==other.modified
+                &&java.util.Objects.equals(name,other.name)&&java.util.Objects.equals(mime,other.mime);
+        }
+    }
     private AlertDialog downloadDialog;
     private DownloadSpec pendingDownload;
     private static final int STORAGE_PERMISSION_REQUEST=73;
@@ -81,6 +112,8 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private String selectedTab = "browser", playerUrl = "";
+    private long localPlayerDownloadId=-1;
+    private Button externalPlayerButton;
     private boolean paused, closed;
     private final Runnable poll = new Runnable() {
         public void run() {
@@ -173,7 +206,7 @@ public class MainActivity extends Activity {
         toolsPanel.addView(nav);
         buildProtection();
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        buildBrowser(); buildMedia(); buildPlayer(); openTab(null);
+        buildBrowser(); buildMedia(); buildPlayer(); buildDownloads(); openTab(null);
         handler.postDelayed(poll,1000);
     }
 
@@ -568,13 +601,17 @@ public class MainActivity extends Activity {
         video=new VideoView(this);stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         playerPanel.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         controls=new MediaController(this);controls.setAnchorView(video);video.setMediaController(controls);
-        video.setOnPreparedListener(mp->{playerStatus.setText("Bereit • Tippe für Wiedergabesteuerung");video.start();});
+        video.setOnPreparedListener(mp->{playerStatus.setText("Bereit • Tippe für Wiedergabesteuerung");if(!paused&&"player".equals(selectedTab))video.start();});
         video.setOnCompletionListener(mp->playerStatus.setText("Wiedergabe beendet"));
         video.setOnErrorListener((mp,what,extra)->{
             playerStatus.setText("Quelle nicht direkt abspielbar: Format, Sitzung oder serverseitige Zugriffsbeschränkung möglich.");return true;
         });
         Button stop=button("Wiedergabe stoppen",false);stop.setOnClickListener(v->{video.stopPlayback();playerStatus.setText("Wiedergabe gestoppt");});
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.setMargins(0,dp(10),0,0);playerPanel.addView(stop,p);
+        externalPlayerButton=button("Mit anderer App öffnen",false);
+        externalPlayerButton.setVisibility(View.GONE);
+        externalPlayerButton.setOnClickListener(v->{if(localPlayerDownloadId>=0)openDownloadedExternal(localPlayerDownloadId);});
+        LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,dp(42));ep.setMargins(0,dp(5),0,0);playerPanel.addView(externalPlayerButton,ep);
     }
 
     private void navigate(){
@@ -673,7 +710,7 @@ public class MainActivity extends Activity {
     }
     private void play(Item i){
         if(!i.kind.playable()||!MediaClassifier.https(i.url))return;
-        playerUrl=i.url;
+        playerUrl=i.url;localPlayerDownloadId=-1;externalPlayerButton.setVisibility(View.GONE);
         web.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(v=>v.pause());})()",null);
         show("player");video.stopPlayback();playerTitle.setText("Direkte Wiedergabe");
         playerStatus.setText("Quelle wird geladen …");
@@ -827,14 +864,166 @@ public class MainActivity extends Activity {
             // Do not copy WebView cookies, session headers, referer or other authorization.
             if(spec.mime!=null&&!spec.mime.isEmpty())request.setMimeType(spec.mime);
             manager.enqueue(request);
+            if("downloads".equals(selectedTab))refreshDownloads();
             toast("Download gestartet");
         }catch(RuntimeException e){toast("Download konnte nicht gestartet werden.");}
     }
 
-    private void openDownloads(){
-        try{startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));}
-        catch(RuntimeException e){toast("Downloads findest du im Download-Ordner.");}
+    private void buildDownloads(){
+        downloadsPanel=vertical();downloadsPanel.setPadding(dp(12),dp(10),dp(12),dp(8));
+        content.addView(downloadsPanel,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout heading=horizontal();heading.setGravity(Gravity.CENTER_VERTICAL);
+        downloadsSummary=text("Downloads",19,TEXT,true);
+        heading.addView(downloadsSummary,new LinearLayout.LayoutParams(0,-2,1));
+        Button refresh=button("↻",false);refresh.setContentDescription("Downloads aktualisieren");
+        refresh.setOnClickListener(v->refreshDownloads());heading.addView(refresh,new LinearLayout.LayoutParams(dp(44),dp(40)));
+        downloadsPanel.addView(heading);
+        downloadsList=new ListView(this);downloadsList.setDivider(null);downloadsList.setDividerHeight(0);
+        downloadsList.setPadding(0,dp(6),0,dp(8));downloadsList.setClipToPadding(false);
+        downloadAdapter=new BaseAdapter(){
+            @Override public int getCount(){return downloadRows.size();}
+            @Override public Object getItem(int position){return downloadRows.get(position);}
+            @Override public long getItemId(int position){return downloadRows.get(position).id;}
+            @Override public boolean hasStableIds(){return true;}
+            @Override public boolean areAllItemsEnabled(){return false;}
+            @Override public boolean isEnabled(int position){return downloadRows.get(position).complete();}
+            @Override public View getView(int position,View convert,ViewGroup parent){
+                DownloadRow row=downloadRows.get(position);
+                LinearLayout outer=vertical();outer.setPadding(0,0,0,dp(8));
+                LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(shape(CARD,BORDER,12));
+                outer.addView(card,new LinearLayout.LayoutParams(-1,-2));
+                TextView title=text(row.name==null||row.name.isEmpty()?"Datei":row.name,15,TEXT,true);card.addView(title);
+                LinearLayout line=horizontal();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(6),0,dp(5));
+                String state=downloadStatus(row);
+                TextView stateView=text(state,12,row.complete()?ACCENT:row.status==DownloadManager.STATUS_FAILED?Color.rgb(255,166,124):MUTED,true);
+                line.addView(stateView,new LinearLayout.LayoutParams(0,-2,1));
+                int percent=DownloadProgress.percent(row.done,row.total,row.complete());
+                String sizes=formatBytes(Math.max(0,row.done))+(row.total>=0?" / "+formatBytes(row.total):"");
+                line.addView(text((percent>=0?percent+" % · ":"")+sizes,12,MUTED,false));
+                card.addView(line);
+                if(row.active()||row.complete()){
+                    ProgressBar progress=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleHorizontal);
+                    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
+                    progress.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+                    progress.setIndeterminate(percent<0);
+                    if(percent>=0){progress.setMax(100);progress.setProgress(percent);}
+                    card.addView(progress,new LinearLayout.LayoutParams(-1,dp(8)));
+                }
+                if(row.complete()||row.active()){
+                    Button action=button(row.complete()?"Öffnen":"Abbrechen",row.complete());
+                    action.setOnClickListener(v->{if(row.complete())openDownloaded(row.id);else confirmCancelDownload(row);});
+                    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(40));p.setMargins(0,dp(9),0,0);card.addView(action,p);
+                }
+                return outer;
+            }
+        };
+        downloadsList.setAdapter(downloadAdapter);
+        downloadsList.setOnItemClickListener((parent,row,p,id)->{if(p>=0&&p<downloadRows.size()&&downloadRows.get(p).complete())openDownloaded(id);});
+        downloadsPanel.addView(downloadsList,new LinearLayout.LayoutParams(-1,0,1));
+        downloadsPanel.setVisibility(View.GONE);
     }
+    private String formatBytes(long bytes){return android.text.format.Formatter.formatFileSize(this,Math.max(0,bytes));}
+    private String downloadStatus(DownloadRow row){
+        switch(row.status){
+            case DownloadManager.STATUS_SUCCESSFUL:return "Abgeschlossen";
+            case DownloadManager.STATUS_RUNNING:return "Wird geladen";
+            case DownloadManager.STATUS_PENDING:return "Warteschlange";
+            case DownloadManager.STATUS_PAUSED:
+                if(row.reason==DownloadManager.PAUSED_WAITING_FOR_NETWORK)return "Wartet auf Netzwerk";
+                if(row.reason==DownloadManager.PAUSED_QUEUED_FOR_WIFI)return "Wartet auf WLAN";
+                if(row.reason==DownloadManager.PAUSED_WAITING_TO_RETRY)return "Neuer Versuch ausstehend";
+                return "Pausiert";
+            case DownloadManager.STATUS_FAILED:
+                if(row.reason>=400&&row.reason<=599)return "Fehlgeschlagen · HTTP "+row.reason;
+                if(row.reason==DownloadManager.ERROR_INSUFFICIENT_SPACE)return "Speicher voll";
+                if(row.reason==DownloadManager.ERROR_FILE_ERROR)return "Dateifehler";
+                if(row.reason==DownloadManager.ERROR_CANNOT_RESUME)return "Fortsetzen nicht möglich";
+                return "Fehlgeschlagen";
+            default:return "Unbekannt";
+        }
+    }
+    private void refreshDownloads(){
+        if(closed||queryingDownloads)return;
+        queryingDownloads=true;
+        downloadReader.execute(()->{
+            ArrayList<DownloadRow> loaded=new ArrayList<>();
+            boolean ok=false;
+            try{
+                DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                if(manager!=null)try(Cursor cursor=manager.query(new DownloadManager.Query())){
+                    if(cursor!=null){
+                        while(cursor.moveToNext()){
+                            loaded.add(new DownloadRow(
+                                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)),
+                                cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)),
+                                cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE)),
+                                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
+                                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
+                                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))));
+                        }
+                        ok=true;
+                    }
+                }
+            }catch(RuntimeException ignored){}
+            loaded.sort((a,b)->Long.compare(b.id,a.id));
+            boolean success=ok;
+            handler.post(()->{
+                queryingDownloads=false;
+                if(closed)return;
+                if(!success){downloadsSummary.setText("Downloads · Abruf fehlgeschlagen");return;}
+                boolean changed=loaded.size()!=downloadRows.size();
+                if(!changed)for(int i=0;i<loaded.size();i++)if(!loaded.get(i).same(downloadRows.get(i))){changed=true;break;}
+                if(changed){downloadRows.clear();downloadRows.addAll(loaded);downloadAdapter.notifyDataSetChanged();}
+                int running=0;for(DownloadRow row:loaded)if(row.active())running++;
+                downloadsSummary.setText(loaded.isEmpty()?"Keine Downloads":loaded.size()+" Downloads"+(running>0?" · "+running+" aktiv":""));
+            });
+        });
+    }
+    private void confirmCancelDownload(DownloadRow row){
+        new AlertDialog.Builder(this).setTitle("Download abbrechen?")
+            .setMessage(row.name+"\nDer Download und die zugehörige Datei werden entfernt.")
+            .setNegativeButton("Zurück",null)
+            .setPositiveButton("Abbrechen",(d,w)->{
+                try{
+                    DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                    // Recheck status to avoid removing downloads already marked complete.
+                    try(Cursor cursor=manager.query(new DownloadManager.Query().setFilterById(row.id))){
+                        if(cursor==null||!cursor.moveToFirst()){refreshDownloads();return;}
+                        int state=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                        if(state==DownloadManager.STATUS_SUCCESSFUL){toast("Download bereits abgeschlossen.");refreshDownloads();return;}
+                    }
+                    manager.remove(row.id);refreshDownloads();
+                }catch(RuntimeException e){toast("Download konnte nicht abgebrochen werden.");}
+            }).show();
+    }
+    private void openDownloaded(long id){
+        try{
+            DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+            Uri uri=manager.getUriForDownloadedFile(id);
+            if(uri==null||!"content".equals(uri.getScheme())){toast("Datei nicht verfügbar.");refreshDownloads();return;}
+            String mime=manager.getMimeTypeForDownloadedFile(id);
+            if(mime!=null&&mime.startsWith("video/")){
+                if(web!=null)web.evaluateJavascript("(function(){document.querySelectorAll('video').forEach(v=>v.pause());})()",null);
+                show("player");video.stopPlayback();playerTitle.setText("Heruntergeladenes Video");playerStatus.setText("Datei wird geladen …");
+                playerUrl="";localPlayerDownloadId=id;externalPlayerButton.setVisibility(View.VISIBLE);video.setVideoURI(uri);
+            }else openDownloadedExternal(id);
+        }catch(RuntimeException e){toast("Datei kann nicht geöffnet werden.");refreshDownloads();}
+    }
+    private void openDownloadedExternal(long id){
+        try{
+            DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+            Uri uri=manager.getUriForDownloadedFile(id);
+            if(uri==null||!"content".equals(uri.getScheme())){toast("Datei nicht verfügbar.");return;}
+            String mime=manager.getMimeTypeForDownloadedFile(id);
+            Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime==null||mime.isEmpty()?"*/*":mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("Download",uri));
+            startActivity(Intent.createChooser(intent,"Datei öffnen"));
+        }catch(RuntimeException e){toast("Keine geeignete App zum Öffnen verfügbar.");}
+    }
+    private void openDownloads(){show("downloads");}
 
     private void show(String tab){
         selectedTab=tab;
@@ -842,7 +1031,10 @@ public class MainActivity extends Activity {
         browserPanel.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
         mediaPanel.setVisibility("media".equals(tab)?View.VISIBLE:View.GONE);
         playerPanel.setVisibility("player".equals(tab)?View.VISIBLE:View.GONE);
-        styleButton(browserTab,"browser".equals(tab));styleButton(mediaTab,"media".equals(tab));styleButton(playerTab,"player".equals(tab));
+        downloadsPanel.setVisibility("downloads".equals(tab)?View.VISIBLE:View.GONE);
+        styleButton(browserTab,"browser".equals(tab));styleButton(mediaTab,"media".equals(tab));styleButton(playerTab,"player".equals(tab));styleButton(downloadsTab,"downloads".equals(tab));
+        handler.removeCallbacks(downloadPoll);
+        if("downloads".equals(tab)&&!paused)downloadPoll.run();
     }
     private void exitFullscreen(){
         if(customView==null)return;fullscreen.removeView(customView);fullscreen.setVisibility(View.GONE);
@@ -865,8 +1057,8 @@ public class MainActivity extends Activity {
         b.setPadding(dp(7),0,dp(7),0);styleButton(b,active);return b;
     }
     private void styleButton(Button b,boolean active){b.setTextColor(active?BG:TEXT);b.setBackground(shape(active?ACCENT:CARD,active?0:BORDER,10));}
-    @Override protected void onPause(){paused=true;if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
-    @Override protected void onResume(){super.onResume();paused=false;if(web!=null)web.onResume();}
+    @Override protected void onPause(){paused=true;handler.removeCallbacks(downloadPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
+    @Override protected void onResume(){super.onResume();paused=false;if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();}
     @Override public void onBackPressed(){
         if(customView!=null){exitFullscreen();return;}
         if(!"browser".equals(selectedTab)){show("browser");return;}
@@ -875,7 +1067,7 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;handler.removeCallbacksAndMessages(null);
+        closed=true;handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
