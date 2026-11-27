@@ -10,6 +10,8 @@ final class NavigationGuard {
     private String anchor = "";
 
     boolean enabled() { return enabled; }
+    boolean allowsPopup() { return !enabled; }
+    boolean documentMatches(String target){return sameDocument(anchor,target);}
     String anchor() { return anchor; }
     boolean internalAllowed() { return internalAllowed; }
     void setInternalAllowed(boolean value, String currentUrl) {

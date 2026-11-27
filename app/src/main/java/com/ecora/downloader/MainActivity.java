@@ -44,6 +44,9 @@ public class MainActivity extends Activity {
     private final ArrayList<BrowserTab> tabs = new ArrayList<>();
     private final HashSet<WebView> popupProbes = new HashSet<>();
     private BrowserTab activeTab;
+    private final Bookmarks bookmarks=new Bookmarks();
+    private final SiteExceptions exceptions=new SiteExceptions();
+    private Button bookmarkButton,bookmarkListButton;
     private final class BrowserTab {
         WebView view;
         final NavigationGuard guard = new NavigationGuard();
@@ -51,6 +54,9 @@ public class MainActivity extends Activity {
         final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
         String page = "", title = "";
         boolean recovering, closed;
+        BrowserTab popupSource;
+        BlockedLog.Entry popupEntry;
+        String lastReportedUrl="";
         volatile int generation;
     }
     private FrameLayout content, fullscreen, webContainer;
@@ -105,6 +111,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        loadBookmarks();loadExceptions();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
@@ -136,7 +143,12 @@ public class MainActivity extends Activity {
         addrParams.setMargins(dp(5),0,dp(6),0); bar.addView(address,addrParams);
         address.setOnEditorActionListener((t,a,e)->{navigate();return true;});
         Button go = button("Los",true); go.setOnClickListener(v->navigate());
-        bar.addView(go,new LinearLayout.LayoutParams(dp(60),dp(46))); root.addView(bar);
+        bar.addView(go,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        bookmarkButton=button("☆",false);bookmarkButton.setTextSize(23);
+        bookmarkButton.setOnClickListener(v->toggleBookmark());
+        bookmarkButton.setOnLongClickListener(v->{showBookmarks();return true;});
+        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(40),dp(46));bp.setMargins(dp(4),0,0,0);
+        bar.addView(bookmarkButton,bp);root.addView(bar);
         LinearLayout foldRow=horizontal();foldRow.setGravity(Gravity.CENTER_VERTICAL);foldRow.setPadding(dp(12),0,dp(12),dp(5));
         foldButton=button("Werkzeuge ▲",false);foldButton.setOnClickListener(v->{
             toolsExpanded=!toolsExpanded;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);
@@ -144,7 +156,9 @@ public class MainActivity extends Activity {
             refreshControls();
         });
         foldRow.addView(foldButton,new LinearLayout.LayoutParams(0,dp(36),1));
-        root.addView(foldRow);
+        bookmarkListButton=button("Lesezeichen",false);bookmarkListButton.setOnClickListener(v->showBookmarks());
+        LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(dp(108),dp(36));blp.setMargins(dp(5),0,0,0);
+        foldRow.addView(bookmarkListButton,blp);root.addView(foldRow);
         toolsPanel=vertical();root.addView(toolsPanel);
         LinearLayout nav = horizontal(); nav.setPadding(dp(12),0,dp(12),dp(8));
         browserTab=button("Browser",true); mediaTab=button("Medien 0",false); playerTab=button("Player",false); downloadsTab=button("Downloads",false);
@@ -173,7 +187,7 @@ public class MainActivity extends Activity {
             activeTab.recovering=false;refreshControls();
         });
         protectRow.addView(protectionButton,new LinearLayout.LayoutParams(0,dp(42),1));
-        blockedLabel=button("0 blockiert ›",false);
+        blockedLabel=button("0 Versuche ›",false);
         blockedLabel.setOnClickListener(v->{if(activeTab!=null)showLog(activeTab);});
         LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(dp(118),dp(42));labelParams.setMargins(dp(6),0,0,0);
         protectRow.addView(blockedLabel,labelParams);info.addView(protectRow);
@@ -192,11 +206,17 @@ public class MainActivity extends Activity {
         webContainer=new FrameLayout(this);browserPanel.addView(webContainer,new LinearLayout.LayoutParams(-1,0,1));
     }
 
-    private void openTab(String url) {
-        if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
+    private BrowserTab createTab(boolean protectedMode){
+        if(tabs.size()>=MAX_TABS)return null;
         BrowserTab tab=new BrowserTab();
+        tab.guard.setEnabled(protectedMode,"");
         tab.view=createWeb(tab);tabs.add(tab);
         webContainer.addView(tab.view,new FrameLayout.LayoutParams(-1,-1));
+        return tab;
+    }
+    private void openTab(String url) {
+        BrowserTab tab=createTab(true);
+        if(tab==null){toast("Maximal "+MAX_TABS+" Tabs.");return;}
         selectTab(tab);
         if(url!=null&&MediaClassifier.https(url)){tab.guard.authorize(url);tab.page=url;address.setText(url);tab.view.loadUrl(url);}
         else if(tabs.size()>1)address.requestFocus();
@@ -249,9 +269,10 @@ public class MainActivity extends Activity {
         protectionButton.setText(tab.guard.enabled()?"Seitenschutz: AN":"Seitenschutz: AUS");styleButton(protectionButton,tab.guard.enabled());
         internalButton.setText(tab.guard.internalAllowed()?"Interne Seitenwechsel: AN":"Interne Seitenwechsel: AUS");
         styleButton(internalButton,tab.guard.internalAllowed());internalButton.setEnabled(tab.guard.enabled());internalButton.setAlpha(tab.guard.enabled()?1f:.5f);
-        blockedLabel.setText(tab.log.count()+" blockiert ›");
-        foldButton.setText(toolsExpanded?"Werkzeuge ▲":"Werkzeuge ▼   •   "+tab.log.count()+" blockiert  •  "+tab.items.size()+" Medien");
+        blockedLabel.setText(tab.log.count()+" Versuche ›");
+        foldButton.setText(toolsExpanded?"Werkzeuge ▲":"Werkzeuge ▼   •   "+tab.log.count()+" Versuche  •  "+tab.items.size()+" Medien");
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
+        refreshBookmarkButton();
     }
 
     private WebView createWeb(final BrowserTab tab) {
@@ -259,7 +280,7 @@ public class MainActivity extends Activity {
         WebSettings s=view.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setSupportMultipleWindows(true);s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
         view.setDownloadListener((url,agent,disposition,mime,length)->handler.post(()->{
@@ -267,9 +288,23 @@ public class MainActivity extends Activity {
         }));
         view.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onCreateWindow(WebView w,boolean dialog,boolean gesture,android.os.Message result){
-                if(tab.closed)return false;
+                if(tab.closed||closed)return false;
+                if(tab.guard.allowsPopup()){
+                    if(tab!=activeTab||paused){recordBlocked(tab,null,"Pop-up im Hintergrund");return false;}
+                    if(result==null||!(result.obj instanceof WebView.WebViewTransport))return false;
+                    BrowserTab child=createTab(false);
+                    if(child==null){recordBlocked(tab,null,"Tab-Limit");toast("Maximal "+MAX_TABS+" Tabs.");return false;}
+                    child.popupSource=tab;child.popupEntry=recordNavigation(tab,null,"Pop-up",true);
+                    selectTab(child);
+                    ((WebView.WebViewTransport)result.obj).setWebView(child.view);
+                    result.sendToTarget();
+                    return true;
+                }
                 BlockedLog.Entry entry=recordBlocked(tab,null,"Pop-up");
                 return capturePopup(tab,entry,result);
+            }
+            @Override public void onCloseWindow(WebView w){
+                if(!closed&&!tab.closed)handler.post(()->{if(!closed&&!tab.closed)closeTab(tab);});
             }
             @Override public void onReceivedTitle(WebView w,String title){
                 if(tab.closed)return;
@@ -287,8 +322,18 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
                 String url=req.getUrl().toString();
                 if(!req.isForMainFrame())return !MediaClassifier.https(url);
+                if(tab.guard.allowsPopup()&&"about:blank".equals(url))return false;
+                identifyOpenedPopup(tab,url);
                 if(!tab.guard.allowMainFrame(url,req.isRedirect())){
+                    if(exceptions.contains(url)){
+                        recordNavigation(tab,url,"Weiterleitung",true);
+                        tab.lastReportedUrl=url;tab.guard.authorize(url);return false;
+                    }
                     recordBlocked(tab,url,"Weiterleitung");return true;
+                }
+                if(!tab.guard.documentMatches(url)){
+                    recordNavigation(tab,url,req.isRedirect()?"Weiterleitung":"Seitenwechsel",true);
+                    tab.lastReportedUrl=url;
                 }
                 return false;
             }
@@ -305,6 +350,14 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){
                 if(tab.closed)return;
+                if(tab.guard.allowsPopup()&&"about:blank".equals(url))return;
+                identifyOpenedPopup(tab,url);
+                if(!tab.guard.allowMainFrame(url,false)&&exceptions.contains(url)){
+                    if(!url.equals(tab.lastReportedUrl))recordNavigation(tab,url,"Weiterleitung",true);
+                    tab.lastReportedUrl=url;tab.guard.authorize(url);
+                }
+                boolean reported=url.equals(tab.lastReportedUrl);
+                tab.lastReportedUrl="";
                 if(!tab.guard.allowMainFrame(url,false)){
                     recordBlocked(tab,url,"Weiterleitung");w.stopLoading();
                     String restore=tab.guard.anchor();
@@ -314,9 +367,16 @@ public class MainActivity extends Activity {
                     }
                     return;
                 }
+                if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
+                    recordNavigation(tab,url,"Seitenwechsel",true);
                 tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
+            }
+            @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
+                if(tab.closed||!MediaClassifier.https(url)||!tab.guard.allowMainFrame(url,false))return;
+                tab.page=url;
+                if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
             @Override public void onPageFinished(WebView w,String url){
                 if(tab.closed)return;
@@ -354,7 +414,13 @@ public class MainActivity extends Activity {
             private void capture(String url){
                 if(MediaClassifier.https(url))handler.post(()->{
                     if(!closed&&!tab.closed&&popupProbes.contains(probe)){
-                        tab.log.identify(entry,url);refreshLog(tab);disposeProbe(probe);
+                        tab.log.identify(entry,url);
+                        disposeProbe(probe);
+                        if(exceptions.contains(url)&&tab==activeTab&&!paused&&tabs.size()<MAX_TABS){
+                            entry.allowed=true;
+                            openTab(url);
+                        }
+                        refreshLog(tab);
                     }
                 });
             }
@@ -376,17 +442,58 @@ public class MainActivity extends Activity {
         probe.stopLoading();probe.destroy();
     }
 
+    private void identifyOpenedPopup(BrowserTab tab,String url){
+        if(tab.popupSource==null||tab.popupEntry==null||!MediaClassifier.https(url))return;
+        tab.popupSource.log.identify(tab.popupEntry,url);
+        refreshLog(tab.popupSource);tab.popupSource=null;tab.popupEntry=null;
+    }
     private BlockedLog.Entry recordBlocked(BrowserTab tab,String url,String reason){
-        BlockedLog.Entry entry=tab.log.add(url,reason);
+        return recordNavigation(tab,url,reason,false);
+    }
+    private BlockedLog.Entry recordNavigation(BrowserTab tab,String url,String reason,boolean allowed){
+        BlockedLog.Entry entry=tab.log.add(url,reason,allowed);
         if(tab==activeTab)refreshControls();refreshLog(tab);
         return entry;
+    }
+    private void loadExceptions(){
+        for(String key:getSharedPreferences("site_exceptions",MODE_PRIVATE).getStringSet("hosts",new HashSet<String>()))
+            exceptions.restore(key);
+    }
+    private void saveExceptions(){
+        getSharedPreferences("site_exceptions",MODE_PRIVATE).edit().putStringSet("hosts",new HashSet<>(exceptions.snapshot())).apply();
+        if(loggedTab!=null)refreshLog(loggedTab);
+    }
+    private void confirmException(String url){
+        String key=SiteExceptions.key(url);
+        if(key==null)return;
+        if(exceptions.contains(url)){
+            exceptions.revoke(url);saveExceptions();toast("Website wieder blockiert");return;
+        }
+        new AlertDialog.Builder(this).setTitle("Website entblocken?")
+            .setMessage(key+"\n\nAlle HTTPS-Adressen dieser Website werden künftig als Ausnahme zugelassen, auch bei aktivem Seitenschutz.")
+            .setNegativeButton("Abbrechen",null).setPositiveButton("Entblocken",(d,w)->{
+                exceptions.allow(url);saveExceptions();toast("Website entblockt");
+            }).show();
+    }
+    private void showExceptions(){
+        ArrayList<String> keys=new ArrayList<>(exceptions.snapshot());
+        if(keys.isEmpty()){toast("Keine entblockten Websites");return;}
+        new AlertDialog.Builder(this).setTitle("Entblockte Websites")
+            .setItems(keys.toArray(new String[0]),(d,index)->{
+                String url="https://"+keys.get(index);
+                new AlertDialog.Builder(this).setTitle("Freigabe entfernen?")
+                    .setMessage(keys.get(index)).setNegativeButton("Abbrechen",null)
+                    .setPositiveButton("Blockieren",(confirm,w)->{
+                        exceptions.revoke(url);saveExceptions();toast("Website wieder blockiert");
+                    }).show();
+            }).setNegativeButton("Schließen",null).show();
     }
     private void refreshLog(BrowserTab tab){if(loggedTab==tab&&logAdapter!=null)logAdapter.notifyDataSetChanged();}
     private void showLog(BrowserTab tab){
         loggedTab=tab;
         LinearLayout body=vertical();body.setPadding(dp(14),0,dp(14),dp(8));
         ListView list=new ListView(this);list.setDividerHeight(dp(1));
-        TextView empty=text("Keine blockierten Versuche",14,MUTED,false);empty.setGravity(Gravity.CENTER);body.addView(empty,new LinearLayout.LayoutParams(-1,-2));
+        TextView empty=text("Keine Navigationsversuche",14,MUTED,false);empty.setGravity(Gravity.CENTER);body.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         list.setEmptyView(empty);
         logAdapter=new BaseAdapter(){
             private List<BlockedLog.Entry> entries=tab.log.snapshot();
@@ -400,27 +507,39 @@ public class MainActivity extends Activity {
                 BlockedLog.Entry e=entries.get(p);
                 LinearLayout row=vertical();row.setPadding(dp(7),dp(12),dp(7),dp(12));
                 String time=new SimpleDateFormat("HH:mm:ss",Locale.GERMANY).format(new Date(e.time));
-                row.addView(text(e.reason+"  •  "+time,12,ACCENT,true));
+                boolean exempt=exceptions.contains(e.url);
+                String label=exempt?"ENTBLOCKT":e.allowed?"ERLAUBT":"BLOCKIERT";
+                int color=(exempt||e.allowed)?ACCENT:Color.rgb(255,166,124);
+                row.addView(text(label+"  •  "+e.reason+"  •  "+time,12,color,true));
+                if(exempt&&!e.allowed)row.addView(text("Dieser Versuch wurde zuvor blockiert",11,MUTED,false));
                 row.addView(text(e.url==null?"Zieladresse nicht verfügbar":e.url,13,TEXT,false));
-                if(e.openable())row.addView(text("In neuem Tab öffnen ›",12,ACCENT,false));
+                if(e.openable())row.addView(text("Optionen ›",12,ACCENT,false));
                 return row;
             }
         };
         list.setAdapter(logAdapter);body.addView(list,new LinearLayout.LayoutParams(-1,dp(Math.min(420,Math.max(120,getResources().getConfiguration().screenHeightDp-200)))));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Blockierte Links").setView(body)
-            .setPositiveButton("Schließen",null).setNeutralButton("Leeren",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Navigationsprotokoll").setView(body)
+            .setPositiveButton("Schließen",null).setNeutralButton("Leeren",null).setNegativeButton("Freigaben",null).create();
         list.setOnItemClickListener((parent,row,pos,id)->{
             BlockedLog.Entry e=(BlockedLog.Entry)logAdapter.getItem(pos);
             if(!e.openable())return;String url=e.url;
-            new AlertDialog.Builder(this).setTitle("In neuem Tab öffnen?")
-                .setMessage(url+"\n\nDiese Adresse wurde zuvor blockiert. Öffne sie nur, wenn du ihr vertraust.")
-                .setNegativeButton("Abbrechen",null).setPositiveButton("Öffnen",(d,w)->{
-                    if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
-                    dialog.dismiss();openTab(url);
+            boolean exempt=exceptions.contains(url);
+            new AlertDialog.Builder(this).setTitle(SiteExceptions.key(url))
+                .setItems(new String[]{"In neuem Tab öffnen",exempt?"Website wieder blockieren":"Website entblocken","Link kopieren"},(d,which)->{
+                    if(which==0){
+                        new AlertDialog.Builder(this).setTitle("In neuem Tab öffnen?")
+                            .setMessage(url)
+                            .setNegativeButton("Abbrechen",null).setPositiveButton("Öffnen",(confirm,w)->{
+                                if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
+                                dialog.dismiss();openTab(url);
+                            }).show();
+                    }else if(which==1)confirmException(url);
+                    else copyText(url);
                 }).show();
         });
         dialog.setOnDismissListener(d->{loggedTab=null;logAdapter=null;});dialog.show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->showExceptions());
     }
 
     private void buildMedia(){
@@ -462,9 +581,12 @@ public class MainActivity extends Activity {
         String url=address.getText().toString().trim();
         if(!url.contains("://"))url="https://"+url;
         if(!MediaClassifier.https(url)){toast("Bitte eine gültige HTTPS-Adresse eingeben.");return;}
+        navigateTo(url);
+    }
+    private void navigateTo(String url){
+        if(activeTab==null||!MediaClassifier.https(url))return;
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
-        if(activeTab==null)return;
-        address.clearFocus();show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
+        address.clearFocus();address.setText(url);show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
     }
     private void stepHistory(int offset){
         if(web==null)return;
@@ -558,6 +680,103 @@ public class MainActivity extends Activity {
         // No WebView cookies, custom authorization, or referer headers are passed.
         video.setVideoURI(Uri.parse(playerUrl));
     }
+    private void loadBookmarks(){
+        String raw=getSharedPreferences("bookmarks",MODE_PRIVATE).getString("entries","[]");
+        try{
+            JSONArray array=new JSONArray(raw);
+            for(int i=0;i<array.length();i++){
+                JSONObject item=array.optJSONObject(i);
+                if(item!=null)bookmarks.put(item.optString("url"),item.optString("title"));
+            }
+        }catch(JSONException ignored){}
+    }
+    private void saveBookmarks(){
+        JSONArray array=new JSONArray();
+        for(Bookmarks.Entry e:bookmarks.snapshot()){
+            JSONObject obj=new JSONObject();
+            try{obj.put("url",e.url);obj.put("title",e.title);array.put(obj);}catch(JSONException ignored){}
+        }
+        getSharedPreferences("bookmarks",MODE_PRIVATE).edit().putString("entries",array.toString()).apply();
+        refreshBookmarkButton();
+    }
+    private void refreshBookmarkButton(){
+        if(bookmarkButton==null)return;
+        boolean valid=activeTab!=null&&MediaClassifier.https(activeTab.page);
+        boolean saved=valid&&bookmarks.contains(activeTab.page);
+        bookmarkButton.setText(saved?"★":"☆");styleButton(bookmarkButton,saved);
+        bookmarkButton.setContentDescription(saved?"Lesezeichen bearbeiten":"Lesezeichen hinzufügen");
+        if(bookmarkListButton!=null)bookmarkListButton.setText("Lesezeichen "+bookmarks.size());
+    }
+    private void toggleBookmark(){
+        if(activeTab==null||!MediaClassifier.https(activeTab.page)){showBookmarks();return;}
+        String url=activeTab.page;
+        Bookmarks.Entry saved=bookmarks.get(url);
+        editBookmark(url,saved==null?activeTab.title:saved.title,saved!=null,null);
+    }
+    private void editBookmark(String url,String title,boolean existing,Runnable after){
+        LinearLayout body=vertical();body.setPadding(dp(18),dp(6),dp(18),dp(4));
+        EditText editor=new EditText(this);editor.setSingleLine(true);
+        editor.setText(title==null||title.trim().isEmpty()?url:title);
+        editor.setSelectAllOnFocus(true);body.addView(editor,new LinearLayout.LayoutParams(-1,-2));
+        TextView location=text(url,12,MUTED,false);location.setPadding(0,dp(6),0,dp(4));body.addView(location);
+        AlertDialog.Builder builder=new AlertDialog.Builder(this)
+            .setTitle(existing?"Lesezeichen bearbeiten":"Lesezeichen hinzufügen").setView(body)
+            .setNegativeButton("Abbrechen",null).setPositiveButton("Speichern",null);
+        if(existing)builder.setNeutralButton("Entfernen",(d,w)->{
+            bookmarks.remove(url);saveBookmarks();if(after!=null)after.run();
+        });
+        AlertDialog dialog=builder.create();dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!bookmarks.put(url,editor.getText().toString())){toast("Lesezeichen konnte nicht gespeichert werden.");return;}
+            saveBookmarks();dialog.dismiss();if(after!=null)after.run();
+        });
+    }
+    private void showBookmarks(){
+        if(closed)return;
+        LinearLayout body=vertical();body.setPadding(dp(12),0,dp(12),dp(8));
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Lesezeichen suchen");query.setTextSize(14);body.addView(query);
+        ListView list=new ListView(this);list.setDividerHeight(dp(1));
+        TextView empty=text("Keine Lesezeichen",14,MUTED,false);empty.setGravity(Gravity.CENTER);body.addView(empty);
+        body.addView(list,new LinearLayout.LayoutParams(-1,dp(Math.min(420,Math.max(140,getResources().getConfiguration().screenHeightDp-250)))));
+        list.setEmptyView(empty);
+        class BookmarkAdapter extends BaseAdapter{
+            private final ArrayList<Bookmarks.Entry> filtered=new ArrayList<>();
+            void refresh(){
+                filtered.clear();String q=query.getText().toString().toLowerCase(Locale.ROOT);
+                for(Bookmarks.Entry e:bookmarks.snapshot())if(e.title.toLowerCase(Locale.ROOT).contains(q)||e.url.toLowerCase(Locale.ROOT).contains(q))filtered.add(e);
+                notifyDataSetChanged();
+            }
+            public int getCount(){return filtered.size();}
+            public Object getItem(int p){return filtered.get(p);}
+            public long getItemId(int p){return p;}
+            public View getView(int p,View recycled,ViewGroup parent){
+                Bookmarks.Entry e=filtered.get(p);LinearLayout row=vertical();row.setPadding(dp(5),dp(12),dp(5),dp(12));
+                row.addView(text(e.title,15,TEXT,true));row.addView(text(e.url,12,MUTED,false));return row;
+            }
+        }
+        BookmarkAdapter adapter=new BookmarkAdapter();list.setAdapter(adapter);adapter.refresh();
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){adapter.refresh();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Lesezeichen").setView(body).setPositiveButton("Schließen",null).create();
+        list.setOnItemClickListener((parent,row,p,id)->{
+            Bookmarks.Entry e=(Bookmarks.Entry)adapter.getItem(p);
+            dialog.dismiss();navigateTo(e.url);
+        });
+        list.setOnItemLongClickListener((parent,row,p,id)->{
+            Bookmarks.Entry e=(Bookmarks.Entry)adapter.getItem(p);
+            new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"In neuem Tab öffnen","Bearbeiten / entfernen"},(d,which)->{
+                if(which==0){
+                    if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
+                    dialog.dismiss();openTab(e.url);
+                }else editBookmark(e.url,e.title,true,adapter::refresh);
+            }).show();return true;
+        });
+        dialog.show();dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+
     private void confirmDownload(String url,String disposition,String mime,long length){
         if(closed||paused||isFinishing()||pendingDownload!=null||(downloadDialog!=null&&downloadDialog.isShowing()))return;
         if(!DownloadPolicy.allowed(url,mime)){
@@ -567,7 +786,7 @@ public class MainActivity extends Activity {
         String rawName=URLUtil.guessFileName(url,disposition,mime);
         DownloadSpec request=new DownloadSpec(url,DownloadPolicy.safeFilename(rawName),mime,length);
         String host=Uri.parse(url).getHost();
-        String size=length>=0?android.text.format.Formatter.formatFileSize(this,length):"Unbekannt";
+        String size=request.size>=0?android.text.format.Formatter.formatFileSize(this,request.size):"Unbekannt";
         downloadDialog=new AlertDialog.Builder(this).setTitle("Datei herunterladen?")
             .setMessage("Datei: "+request.name+"\nQuelle: "+host+"\nGröße: "+size+"\n\n"+url+"\n\nNur herunterladen, wenn du der Quelle vertraust.")
             .setNegativeButton("Abbrechen",null)

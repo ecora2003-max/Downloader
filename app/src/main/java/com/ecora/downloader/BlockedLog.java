@@ -9,13 +9,17 @@ final class BlockedLog {
         final long time = System.currentTimeMillis();
         final String reason;
         String url;
-        Entry(String url, String reason) { this.url = url; this.reason = reason; }
+        boolean allowed;
+        Entry(String url, String reason, boolean allowed) { this.url = url; this.reason = reason; this.allowed=allowed; }
         boolean openable() { return MediaClassifier.https(url); }
     }
     private final ArrayList<Entry> entries = new ArrayList<>();
     private int count;
     Entry add(String url, String reason) {
-        Entry entry = new Entry(url, reason);
+        return add(url,reason,false);
+    }
+    Entry add(String url,String reason,boolean allowed) {
+        Entry entry = new Entry(url, reason, allowed);
         count++;
         entries.add(0, entry);
         if (entries.size() > LIMIT) entries.remove(entries.size()-1);

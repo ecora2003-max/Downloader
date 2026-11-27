@@ -54,6 +54,14 @@ public final class NavigationGuardCheck {
         second.setInternalAllowed(false,"https://example.org/b");
         expect(false,second.allowMainFrame("https://example.org/c",false));
         expect(true,second.allowMainFrame("https://example.org/b#top",false));
+        expect(false,second.allowsPopup());
+        second.setEnabled(false,"https://example.org/b");
+        expect(true,second.allowsPopup());
+        expect(true,second.allowMainFrame("https://external.org/",false));
+        expect(false,second.allowMainFrame("intent://external",false));
+        second.setEnabled(true,"https://example.org/b");
+        expect(false,second.allowsPopup());
+        expect(false,second.allowMainFrame("https://external.org/",false));
         System.out.println(count+" navigation guard checks passed.");
     }
 }
