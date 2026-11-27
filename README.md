@@ -18,3 +18,10 @@ gradle :app:assembleDebug
 Ergebnis: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Eine Internetverbindung wird ausschließlich für die aufgerufenen Seiten und Quellen benötigt.
+
+## Lokale Logiktests
+```sh
+mkdir -p /tmp/downloader-tests
+javac -d /tmp/downloader-tests app/src/main/java/com/ecora/downloader/MediaClassifier.java tools/MediaClassifierCheck.java
+java -cp /tmp/downloader-tests com.ecora.downloader.MediaClassifierCheck
+```
