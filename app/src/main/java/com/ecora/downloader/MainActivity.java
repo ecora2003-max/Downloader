@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
     private LinearLayout browserPanel, mediaPanel, playerPanel, downloadsPanel, results, tabsRow, toolsPanel;
     private EditText address;
     private TextView mediaSummary, playerTitle, playerStatus;
-    private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, protectionButton, internalButton, blockedLabel, foldButton;
+    private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, reloadButton, protectionButton, internalButton, blockedLabel, foldButton;
     private boolean toolsExpanded = true;
     private TextView downloadsSummary;
     private ListView downloadsList;
@@ -161,13 +161,18 @@ public class MainActivity extends Activity {
         newTab.setOnClickListener(v->openTab(null));tabBar.addView(newTab,new LinearLayout.LayoutParams(dp(44),dp(40)));
         root.addView(tabBar);
         LinearLayout bar = horizontal(); bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12),dp(2),dp(12),dp(9));
+        bar.setPadding(dp(8),dp(2),dp(8),dp(7));
         back = button("‹",false); forward = button("›",false);
         back.setContentDescription("Zurück"); forward.setContentDescription("Vorwärts");
         back.setOnClickListener(v->stepHistory(-1));
         forward.setOnClickListener(v->stepHistory(1));
-        bar.addView(back,new LinearLayout.LayoutParams(dp(38),dp(46)));
-        bar.addView(forward,new LinearLayout.LayoutParams(dp(38),dp(46)));
+        bar.addView(back,new LinearLayout.LayoutParams(dp(34),dp(46)));
+        bar.addView(forward,new LinearLayout.LayoutParams(dp(34),dp(46)));
+        reloadButton=button("↻",false);reloadButton.setTextSize(21);
+        reloadButton.setContentDescription("Webseite neu laden");
+        reloadButton.setOnClickListener(v->reloadCurrentPage());
+        LinearLayout.LayoutParams reloadParams=new LinearLayout.LayoutParams(dp(38),dp(46));
+        reloadParams.setMargins(dp(3),0,0,0);bar.addView(reloadButton,reloadParams);
         address = new EditText(this); address.setTextColor(TEXT); address.setHintTextColor(MUTED);
         address.setTextSize(14); address.setSingleLine(true); address.setSelectAllOnFocus(true);
         address.setHint("https://…"); address.setInputType(17); address.setImeOptions(2);
@@ -305,6 +310,7 @@ public class MainActivity extends Activity {
         blockedLabel.setText(tab.log.count()+" Versuche ›");
         foldButton.setText(toolsExpanded?"Werkzeuge ▲":"Werkzeuge ▼   •   "+tab.log.count()+" Versuche  •  "+tab.items.size()+" Medien");
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
+        reloadButton.setEnabled(MediaClassifier.https(tab.page));reloadButton.setAlpha(reloadButton.isEnabled()?1f:.45f);
         refreshBookmarkButton();
     }
 
@@ -618,6 +624,17 @@ public class MainActivity extends Activity {
         if(activeTab==null||!MediaClassifier.https(url))return;
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
         address.clearFocus();address.setText(url);show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
+    }
+    private void reloadCurrentPage(){
+        BrowserTab tab=activeTab;
+        if(tab==null||tab.closed||!MediaClassifier.https(tab.page))return;
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
+        address.clearFocus();address.setText(tab.page);show("browser");
+        tab.recovering=false;tab.lastReportedUrl="";
+        tab.guard.authorize(tab.page);
+        // Keep the actual WebView, history, per-tab settings and navigation log.
+        // Reload rather than loading the address currently typed into the address field.
+        tab.view.reload();
     }
     private void stepHistory(int offset){
         if(web==null)return;

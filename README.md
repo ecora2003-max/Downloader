@@ -66,3 +66,6 @@ Die Schaltfläche **Downloads** öffnet eine eigene Übersicht der von dieser Ap
 
 ## 0.7.0 – Vereinfachte Medienliste
 Die Medienliste bietet pro HTTPS-Quelle nur die Aktion **In neuem Tab öffnen**. Direkte Videodateien und HLS-/DASH-Manifeste sind als Kandidaten markiert, aktive Wiedergaben zusätzlich hervorgehoben. Einbettungen bleiben als solche erkennbar. Blob-Quellen sind nur im ursprünglichen Browser-Tab verwendbar. Das Öffnen eines Links lädt die URL regulär im neuen Browser-Tab, garantiert jedoch keine Wiedergabe (etwa bei einer HLS-Playlist oder serverseitigen Zugriffsbeschränkungen). Browser-Dateidownloads bleiben mit Bestätigung verfügbar; der integrierte Player kann weiterhin heruntergeladene Videos öffnen.
+
+## 0.8.0 – Webseite neu laden
+Die Schaltfläche ↻ neben Zurück/Vorwärts lädt die aktuell angezeigte Webseite des ausgewählten Browser-Tabs über WebView.reload neu. Die Adresseingabe, andere Tabs, Lesezeichen, Navigationsverlauf und Schutzeinstellungen werden dabei nicht zurückgesetzt. Das Medienverzeichnis des neu geladenen Dokuments wird wie bei normalen Seitenwechseln neu erfasst. Der Button steht auch bei eingeklappten Werkzeugen zur Verfügung und ist auf leeren Tabs deaktiviert.
