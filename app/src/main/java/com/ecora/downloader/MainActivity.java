@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
         final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
         String page = "", title = "";
         boolean recovering, closed;
+        boolean overlayProtection = true;
+        int hiddenOverlays, overlayRequest;
         BrowserTab popupSource;
         BlockedLog.Entry popupEntry;
         String lastReportedUrl="";
@@ -67,7 +69,8 @@ public class MainActivity extends Activity {
     private LinearLayout browserPanel, mediaPanel, playerPanel, downloadsPanel, results, tabsRow, toolsPanel;
     private EditText address;
     private TextView mediaSummary, playerTitle, playerStatus;
-    private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, reloadButton, protectionButton, internalButton, blockedLabel, foldButton;
+    private Button browserTab, mediaTab, playerTab, downloadsTab, back, forward, reloadButton, protectionButton, internalButton, overlayButton, blockedLabel, foldButton;
+    private String overlayScript = "";
     private boolean toolsExpanded = true;
     private TextView downloadsSummary;
     private ListView downloadsList;
@@ -145,6 +148,12 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         loadBookmarks();loadExceptions();
+        try (java.io.InputStream input = getAssets().open("overlay_blocker.js");
+             java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096]; int n;
+            while ((n = input.read(buffer)) != -1) data.write(buffer,0,n);
+            overlayScript = data.toString("UTF-8");
+        } catch (java.io.IOException e) { android.util.Log.e("Downloader","Overlay-Script fehlt",e); }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
@@ -236,7 +245,16 @@ public class MainActivity extends Activity {
             activeTab.recovering=false;refreshControls();
         });
         LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,dp(38));ip.setMargins(0,dp(6),0,0);
-        info.addView(internalButton,ip);toolsPanel.addView(info);
+        info.addView(internalButton,ip);
+        overlayButton=button("Werbe-Overlays: AN",true);
+        overlayButton.setOnClickListener(v->{
+            if(activeTab==null||overlayScript.isEmpty())return;
+            activeTab.overlayProtection=!activeTab.overlayProtection;
+            if(!activeTab.overlayProtection)activeTab.hiddenOverlays=0;
+            refreshOverlayButton(activeTab);scanOverlays(activeTab);
+        });
+        LinearLayout.LayoutParams op=new LinearLayout.LayoutParams(-1,dp(38));op.setMargins(0,dp(6),0,0);
+        info.addView(overlayButton,op);toolsPanel.addView(info);
     }
 
     private void buildBrowser() {
@@ -307,6 +325,7 @@ public class MainActivity extends Activity {
         protectionButton.setText(tab.guard.enabled()?"Seitenschutz: AN":"Seitenschutz: AUS");styleButton(protectionButton,tab.guard.enabled());
         internalButton.setText(tab.guard.internalAllowed()?"Interne Seitenwechsel: AN":"Interne Seitenwechsel: AUS");
         styleButton(internalButton,tab.guard.internalAllowed());internalButton.setEnabled(tab.guard.enabled());internalButton.setAlpha(tab.guard.enabled()?1f:.5f);
+        refreshOverlayButton(tab);
         blockedLabel.setText(tab.log.count()+" Versuche ›");
         foldButton.setText(toolsExpanded?"Werkzeuge ▲":"Werkzeuge ▼   •   "+tab.log.count()+" Versuche  •  "+tab.items.size()+" Medien");
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
@@ -408,7 +427,7 @@ public class MainActivity extends Activity {
                 }
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
-                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();
+                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
             }
@@ -417,10 +436,14 @@ public class MainActivity extends Activity {
                 tab.page=url;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
+            @Override public void onPageCommitVisible(WebView w,String url){
+                if(!tab.closed && tab.guard.allowMainFrame(url,false))scanOverlays(tab);
+            }
             @Override public void onPageFinished(WebView w,String url){
                 if(tab.closed)return;
                 if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
                     tab.guard.finished(url);tab.recovering=false;tab.page=url;
+                    if(tab!=activeTab)scanOverlays(tab);
                     if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();}
                 }
                 if(tab==activeTab)refreshControls();refreshTabs();
@@ -645,9 +668,29 @@ public class MainActivity extends Activity {
         if(!MediaClassifier.https(url))return;
         activeTab.recovering=false;activeTab.guard.authorize(url);show("browser");web.goBackOrForward(offset);
     }
+    private void refreshOverlayButton(BrowserTab tab){
+        if(tab!=activeTab||overlayButton==null)return;
+        overlayButton.setEnabled(!overlayScript.isEmpty());
+        overlayButton.setText("Werbe-Overlays: "+(tab.overlayProtection?"AN":"AUS")+
+            (tab.overlayProtection?"  ·  "+tab.hiddenOverlays+" ausgeblendet":""));
+        styleButton(overlayButton,tab.overlayProtection);
+    }
+    private void scanOverlays(BrowserTab tab){
+        if(closed||tab.closed||overlayScript.isEmpty()||!MediaClassifier.https(tab.page))return;
+        final int g=tab.generation, request=++tab.overlayRequest;
+        final boolean enabled=tab.overlayProtection;
+        tab.view.evaluateJavascript(overlayScript+"("+enabled+")",value->{
+            if(closed||tab.closed||g!=tab.generation||request!=tab.overlayRequest||enabled!=tab.overlayProtection)return;
+            try {
+                int count=Math.max(0,Integer.parseInt(value));
+                if(count!=tab.hiddenOverlays){tab.hiddenOverlays=count;refreshOverlayButton(tab);}
+            } catch (NumberFormatException ignored) {}
+        });
+    }
     private void scan(){
         BrowserTab tab=activeTab;
         if(tab==null||closed||tab.page.isEmpty())return;
+        scanOverlays(tab);
         int g=tab.generation;
         tab.view.evaluateJavascript(detector,value->{
             if(closed||tab.closed||g!=tab.generation||value==null||"null".equals(value)) return;

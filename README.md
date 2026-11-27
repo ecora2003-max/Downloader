@@ -69,3 +69,8 @@ Die Medienliste bietet pro HTTPS-Quelle nur die Aktion **In neuem Tab öffnen**.
 
 ## 0.8.0 – Webseite neu laden
 Die Schaltfläche ↻ neben Zurück/Vorwärts lädt die aktuell angezeigte Webseite des ausgewählten Browser-Tabs über WebView.reload neu. Die Adresseingabe, andere Tabs, Lesezeichen, Navigationsverlauf und Schutzeinstellungen werden dabei nicht zurückgesetzt. Das Medienverzeichnis des neu geladenen Dokuments wird wie bei normalen Seitenwechseln neu erfasst. Der Button steht auch bei eingeklappten Werkzeugen zur Verfügung und ist auf leeren Tabs deaktiviert.
+
+## 0.9.0 – Werbe-Overlays
+Der separate Schalter **Werbe-Overlays** ist in neuen Tabs standardmäßig aktiv. Er blendet klar als Werbung gekennzeichnete, positionierte Elemente mit Schließsymbol aus, auch wenn sie nachträglich per JavaScript erscheinen. Die Zahl am Schalter zeigt die aktuell ausgeblendeten Elemente des aktiven Dokuments; das Navigationsprotokoll bleibt unverändert. Der Schalter wirkt unabhängig vom Seitenschutz und gilt für den jeweiligen Tab. Beim Ausschalten werden die ausgeblendeten Elemente nach Möglichkeit wiederhergestellt. Unbekannte Dialoge, Formulare, Medienplayer, Zustimmungs-, Anmelde-, Zahlungs- und Altersprüfungsdialoge werden nicht gezielt ausgeblendet. Es handelt sich um kosmetische Filterung im Hauptdokument, nicht um eine Netzwerk-Werbeblockliste: fremde iframe-Inhalte, unmarkierte Werbung und zusätzliche Abdunklungen/Scrollsperren werden möglicherweise nicht erkannt. Eine Werbeanzeige kann kurz sichtbar sein, bevor sie erkannt wird.
+
+Lokale DOM-Simulation (keine Android-Geräteprüfung): `node tools/OverlayBlockerCheck.js`.
