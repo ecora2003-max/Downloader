@@ -531,7 +531,8 @@ public class MainActivity extends Activity {
     private ListView protectionList,grantedList;
     private ScrollView protectionHome;
     private LinearLayout protectionBody,grantedOverlay;
-    private LinearLayout blockedCard,blockedHeader,blockedDetails,siteCard,siteHeader,siteDetails;
+    private ProtectionFoldCard blockedCard,siteCard;
+    private LinearLayout blockedHeader,blockedDetails,siteHeader,siteDetails;
     private Button blockedDisclosure,siteDisclosure,activateSiteButton;
     private BaseAdapter siteAdapter;
     private boolean siteLogExpanded;
@@ -803,6 +804,9 @@ public class MainActivity extends Activity {
 
     private final class IconOnlyButton extends Button {
         private UiIcon icon;
+        private float iconRotation;
+        void setIconRotation(float degrees){if(iconRotation!=degrees){iconRotation=degrees;invalidate();}}
+        float iconRotation(){return iconRotation;}
         IconOnlyButton(){super(MainActivity.this);setAllCaps(false);setMinWidth(0);setMinimumWidth(0);setMinHeight(0);setMinimumHeight(0);}
         void putIcon(UiIcon value){icon=value;invalidate();}
         @Override protected void onDraw(android.graphics.Canvas canvas){
@@ -814,7 +818,9 @@ public class MainActivity extends Activity {
                 halo.setShader(new android.graphics.RadialGradient(cx,cy,r,LiquidPalette.withAlpha(ACCENT,27),LiquidPalette.withAlpha(ACCENT,0),android.graphics.Shader.TileMode.CLAMP));
                 canvas.drawCircle(cx,cy,r,halo);
             }
-            icon.setBounds(left,top,left+size,top+size);icon.draw(canvas);
+            icon.setBounds(left,top,left+size,top+size);
+            canvas.save();canvas.rotate(iconRotation,left+size*.5f,top+size*.5f);
+            icon.draw(canvas);canvas.restore();
         }
     }
     private Button iconButton(String icon,String description,int size){
@@ -1902,25 +1908,26 @@ public class MainActivity extends Activity {
         protectionHome.setVerticalScrollBarEnabled(false);
         protectionHome.addView(body,new ScrollView.LayoutParams(-1,dp(420)));
         protectionPage.addView(protectionHome,new FrameLayout.LayoutParams(-1,-1));
-        blockedCard=vertical();blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        blockedCard=new ProtectionFoldCard(this,dp(4));blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         blockedCard.setBackground(glass(glassTint(92),24,true,false));
         blockedCard.setClipChildren(true);blockedCard.setClipToPadding(true);
         body.addView(blockedCard,new LinearLayout.LayoutParams(-1,dp(56)));
-        LinearLayout logHeader=blockedHeader=horizontal();logHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout logHeader=blockedHeader=horizontal();logHeader.setGravity(Gravity.CENTER_VERTICAL);logHeader.setMinimumHeight(dp(40));
         navigationLogTitle=text("Blockierte Seitenwechsel • "+tab.log.blockedCount(),14,TEXT,true);
         logHeader.addView(navigationLogTitle,new LinearLayout.LayoutParams(0,-2,1));
         Button clear=button("Leeren",false);clear.setTextSize(12);clear.setTextColor(MUTED);clear.setPadding(0,0,0,0);
         // Plain text action, no persistent glass background.
         clear.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(TEXT,30)),null,shape(Color.WHITE,0,16)));
         clear.setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
-        logHeader.addView(clear,new LinearLayout.LayoutParams(dp(52),dp(40)));
-        blockedDisclosure=iconButton(blockedLogExpanded?"up":"down","Blockierte Seitenwechsel umschalten",19);
+        LinearLayout logActions=horizontal();logActions.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);logActions.setMinimumHeight(dp(40));
+        logActions.addView(clear,new LinearLayout.LayoutParams(dp(52),dp(40)));
+        blockedDisclosure=iconButton("down","Blockierte Seitenwechsel umschalten",19);
         blockedDisclosure.setBackground(glass(glassTint(90),18,true,false));
         blockedDisclosure.setOnClickListener(v->toggleBlockedLog());
         LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(dp(38),dp(36));toggleParams.leftMargin=dp(3);
-        logHeader.addView(blockedDisclosure,toggleParams);
+        logActions.addView(blockedDisclosure,toggleParams);
         updateBlockedDisclosure();
-        blockedCard.addView(logHeader,new LinearLayout.LayoutParams(-1,-2));
+        setDisclosureAngle(blockedDisclosure,blockedLogExpanded?180f:0f);
         final TextView logTitle=navigationLogTitle;
         View.OnLayoutChangeListener alignHeading=(v,l,t,r,b,ol,ot,or,ob)->{
             if(logTitle.getBaseline()<0)return;
@@ -1987,7 +1994,7 @@ public class MainActivity extends Activity {
             if(item instanceof BlockedLog.Entry)showBlockedLinkActions((BlockedLog.Entry)item,tab);
         });
         blockedDetails=vertical();blockedDetails.setClipChildren(true);blockedDetails.setClipToPadding(true);
-        blockedCard.addView(blockedDetails,new LinearLayout.LayoutParams(-1,0,1));
+        blockedCard.setSections(logHeader,blockedDetails,logActions);
         blockedDetails.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         grantedButton=button("Freigegeben",false);
         grantedButton.setOnClickListener(v->openGrantedOverlay(v));
@@ -2096,20 +2103,20 @@ public class MainActivity extends Activity {
         grantedOverlay.setVisibility(View.GONE);
     }
     private void buildWebsiteProtectionCard(LinearLayout body){
-        siteCard=vertical();siteCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        siteCard=new ProtectionFoldCard(this,dp(4));siteCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         siteCard.setBackground(glass(glassTint(92),24,true,false));
         siteCard.setClipChildren(true);siteCard.setClipToPadding(true);
         LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,dp(56));cardParams.topMargin=dp(6);
         body.addView(siteCard,cardParams);
-        siteHeader=horizontal();siteHeader.setGravity(Gravity.CENTER_VERTICAL);
+        siteHeader=horizontal();siteHeader.setGravity(Gravity.CENTER_VERTICAL);siteHeader.setMinimumHeight(dp(40));
         TextView heading=text("Websitespezifischer Seitenschutz",14,TEXT,true);
         siteHeader.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        siteDisclosure=iconButton(siteLogExpanded?"up":"down","Websitespezifischen Seitenschutz umschalten",19);
+        LinearLayout siteActions=horizontal();siteActions.setMinimumHeight(dp(40));siteActions.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);
+        siteDisclosure=iconButton("down","Websitespezifischen Seitenschutz umschalten",19);
         siteDisclosure.setBackground(glass(glassTint(90),18,true,false));
         LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(dp(38),dp(36));toggleParams.leftMargin=dp(3);
-        siteHeader.addView(siteDisclosure,toggleParams);
+        siteActions.addView(siteDisclosure,toggleParams);
         siteDisclosure.setOnClickListener(v->toggleProtectionCard(false));
-        siteCard.addView(siteHeader,new LinearLayout.LayoutParams(-1,-2));
         View.OnLayoutChangeListener alignHeading=(v,l,t,r,b,ol,ot,or,ob)->{
             if(heading.getBaseline()<0)return;
             android.graphics.Rect glyph=new android.graphics.Rect();
@@ -2121,7 +2128,7 @@ public class MainActivity extends Activity {
         };
         siteHeader.addOnLayoutChangeListener(alignHeading);heading.addOnLayoutChangeListener(alignHeading);
         siteDetails=vertical();siteDetails.setClipChildren(true);siteDetails.setClipToPadding(true);
-        siteCard.addView(siteDetails,new LinearLayout.LayoutParams(-1,0,1));
+        siteCard.setSections(siteHeader,siteDetails,siteActions);
         ListView sites=new ListView(this);sites.setDivider(new android.graphics.drawable.ColorDrawable(LiquidPalette.withAlpha(BORDER,130)));
         sites.setDividerHeight(dp(1));sites.setNestedScrollingEnabled(true);
         sites.setPadding(0,dp(5),0,dp(5));sites.setClipToPadding(false);
@@ -2169,22 +2176,30 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(-1,dp(44));activateParams.topMargin=dp(4);
         siteDetails.addView(activateSiteButton,activateParams);
-        updateSiteDisclosure();
+        updateSiteDisclosure();setDisclosureAngle(siteDisclosure,siteLogExpanded?180f:0f);
         finishCardDetails(siteDetails,siteLogExpanded);
     }
     private void updateSiteDisclosure(){
         if(siteDisclosure==null)return;
-        setIcon(siteDisclosure,siteLogExpanded?"up":"down",TEXT,19,false);
         siteDisclosure.setContentDescription(siteLogExpanded?"Websitespezifischen Seitenschutz einklappen":"Websitespezifischen Seitenschutz ausklappen");
         if(Build.VERSION.SDK_INT>=30)siteDisclosure.setStateDescription(siteLogExpanded?"Ausgeklappt":"Eingeklappt");
     }
     private void updateBlockedDisclosure(){
         if(blockedDisclosure==null)return;
-        setIcon(blockedDisclosure,blockedLogExpanded?"up":"down",TEXT,19,false);
         blockedDisclosure.setContentDescription(blockedLogExpanded?"Blockierte Seitenwechsel einklappen":"Blockierte Seitenwechsel ausklappen");
         if(Build.VERSION.SDK_INT>=30)blockedDisclosure.setStateDescription(blockedLogExpanded?"Ausgeklappt":"Eingeklappt");
     }
-    private int cardHeaderHeight(LinearLayout card,LinearLayout header){
+    private void setDisclosureAngle(Button button,float degrees){
+        if(button instanceof IconOnlyButton)((IconOnlyButton)button).setIconRotation(degrees);
+    }
+    private float disclosureAngle(Button button){
+        return button instanceof IconOnlyButton?((IconOnlyButton)button).iconRotation():0f;
+    }
+    private void finishDisclosureAngles(){
+        setDisclosureAngle(blockedDisclosure,blockedLogExpanded?180f:0f);
+        setDisclosureAngle(siteDisclosure,siteLogExpanded?180f:0f);
+    }
+    private int cardHeaderHeight(ViewGroup card,LinearLayout header){
         if(card==null||header==null)return dp(56);
         return Math.max(dp(40),header.getMeasuredHeight())+card.getPaddingTop()+card.getPaddingBottom();
     }
@@ -2196,7 +2211,8 @@ public class MainActivity extends Activity {
     private int[] protectionTargets(){
         return BrowserChromePolicy.protectionCardHeights(protectionPage.getHeight(),protectionOtherHeight(),
             cardHeaderHeight(blockedCard,blockedHeader),cardHeaderHeight(siteCard,siteHeader),
-            dp(40)+dp(72),dp(44)+dp(4)+dp(84),blockedLogExpanded,siteLogExpanded);
+            // Reserve an additional bottom action row and breathing room for each open list.
+            dp(40)+dp(72)+dp(40)+dp(4),dp(44)+dp(4)+dp(84)+dp(40)+dp(4),blockedLogExpanded,siteLogExpanded);
     }
     private void setProtectionHeights(int a,int b,int total){
         if(blockedCard==null||siteCard==null||protectionBody==null)return;
@@ -2225,6 +2241,7 @@ public class MainActivity extends Activity {
         int a=blockedCard.getHeight(),b=siteCard.getHeight(),total=protectionBody.getHeight();
         int[] target=protectionTargets();
         if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||a<=0||b<=0){
+            finishDisclosureAngles();
             finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
             layoutProtectionLayers();return;
         }
@@ -2234,6 +2251,7 @@ public class MainActivity extends Activity {
         }
         final float alphaA=blockedDetails.getAlpha(),alphaB=siteDetails.getAlpha();
         final float endA=blockedLogExpanded?1f:0f,endB=siteLogExpanded?1f:0f;
+        final float angleA=disclosureAngle(blockedDisclosure),angleB=disclosureAngle(siteDisclosure);
         ValueAnimator animator=ValueAnimator.ofFloat(0f,1f);blockedFoldAnimator=animator;
         animator.setDuration(180);animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
         animator.addUpdateListener(v->{
@@ -2242,11 +2260,13 @@ public class MainActivity extends Activity {
             setProtectionHeights(BrowserChromePolicy.foldHeight(a,target[0],p),
                 BrowserChromePolicy.foldHeight(b,target[1],p),BrowserChromePolicy.foldHeight(total,target[2],p));
             blockedDetails.setAlpha(alphaA+(endA-alphaA)*p);siteDetails.setAlpha(alphaB+(endB-alphaB)*p);
+            setDisclosureAngle(blockedDisclosure,BrowserChromePolicy.disclosureRotation(angleA,blockedLogExpanded,p));
+            setDisclosureAngle(siteDisclosure,BrowserChromePolicy.disclosureRotation(angleB,siteLogExpanded,p));
         });
         animator.addListener(new AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(Animator animation){
                 if(blockedFoldAnimator!=animation)return;
-                blockedFoldAnimator=null;
+                blockedFoldAnimator=null;finishDisclosureAngles();
                 finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
                 layoutProtectionLayers();
             }
