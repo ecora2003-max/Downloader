@@ -50,6 +50,16 @@ final class BrowserChromePolicy {
     static int protectionCardHeight(int bodyHeight,int otherHeight,int headerHeight,boolean expanded){
         return expanded?Math.max(headerHeight,bodyHeight-otherHeight):headerHeight;
     }
+    /** Height budget for the two independent disclosure cards and their fixed siblings. */
+    static int[] protectionCardHeights(int viewport,int other,int aHeader,int bHeader,
+            int aDetails,int bDetails,boolean aOpen,boolean bOpen){
+        int a=aHeader+(aOpen?aDetails:0),b=bHeader+(bOpen?bDetails:0);
+        int free=Math.max(0,viewport-other-a-b);
+        if(aOpen&&bOpen){a+=free/2;b+=free-free/2;}
+        else if(aOpen)a+=free;
+        else if(bOpen)b+=free;
+        return new int[]{a,b,Math.max(viewport,other+a+b)};
+    }
     static int foldHeight(int from,int to,float progress){
         return Math.round(from+(to-from)*unit(progress));
     }

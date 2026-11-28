@@ -297,3 +297,17 @@ links daneben eine schlichte Textaktion. Eingeklappt bleibt allein die Kopfzeile
 mit Zähler und Aktionen sichtbar. Beim Öffnen/Schließen ändern sich Kachelhöhe
 und Position der folgenden Schutzoptionen gemeinsam animiert (180 ms).
 Die letzte Klappstellung bleibt innerhalb der laufenden App erhalten.
+
+### 1.8.6: Websitespezifischer Seitenschutz
+
+Unter den blockierten Seitenwechseln befindet sich eine zweite, gleichartig
+aufklappbare Karte mit Schalter, gespeicherten HTTPS-Websites und „Entfernen“.
+„Seitenschutz für diese Website aktivieren“ in der ersten Karte speichert
+den aktuellen Host (inklusive www-Variante und ggf. abweichendem Port).
+Die Regeln und ihr gemeinsamer Schalter bleiben lokal über App-Neustarts
+erhalten. Bei aktivierter Regel erzwingt der Browser auf dieser Website
+den Seitenschutz unabhängig von der normalen Tab-Einstellung. Entfernen
+oder Ausschalten stellt die normale Tab-Einstellung wieder her.
+Freigaben, interne Navigation und Adblocker bleiben separate Einstellungen.
+Beide Karten teilen sich den verfügbaren Platz, mit scrollbaren Listen und
+gemeinsam animierten Höhenwechseln.
