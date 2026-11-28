@@ -6,11 +6,11 @@
 - Kleinere sichtbare Bedienelemente mit klaren Inhaltsbeschreibungen; Floating-Pill mit 28 dp sichtbarer Höhe und 40 dp hoher Bedienzone. Der Pill reserviert **keinen** Platz im Browserlayout.
 
 ## Navigation
-- Browser: Zurück, Vorwärts, URL-Eingabe, Lesezeichen, Anzahl offener Tabs. URL-Bestätigung über IME. Lesezeichen kurz antippen = hinzufügen/bearbeiten, lang = Übersicht; zusätzlich über das Werkzeugmenü erreichbar.
+- Browser: drei schwebende Kapseln (Zurück/Vorwärts, URL, Tabs/Werkzeuge). URL-Bestätigung über IME. Lesezeichen im Werkzeugmenü kurz antippen = hinzufügen/bearbeiten, lang = Übersicht.
 - Tab-Zähler öffnet die Vollbildübersicht mit Karten (2 Spalten auf Smartphones, 3 auf breiteren Anzeigen). Kein browserübergreifendes Persistieren von Bildschirmvorschauen; höchstens eine kleine Bitmap pro Tab im RAM. Tab-Limit: 12.
 - Horizontale Wischgeste an der Adressleiste: Wechsel zum benachbarten Tab ohne Neuladen, mit seitlicher WebView-Animation. Zu kurze Wischbewegung oder Abbruch stellt die Ansicht zurück; kein Rundlauf am ersten/letzten Tab. URL-Textbearbeitung und normale Taps bleiben möglich.
 - Pull-to-refresh beginnt am oberen Rand einer bereits ganz nach oben gescrollten Seite. Nur ausreichend lange, vertikal gerichtete Ziehbewegung nach unten löst Refresh aus; die Anzeige ist temporär.
-- Oben rechts schwebende Werkzeugsteuerung: Ausklapp-Pfeil, Schutzsymbol und Anzahl protokollierter Navigationsversuche, Mediensymbol und Trefferanzahl. Keine durchgehende Leiste, kein Titel, keine untere Navigation. Menü 2x2: Browser, Medien, Player, Downloads; zusätzliche Lesezeichen-Schaltfläche. Einzelne Zähler sind direkte Zugänge.
+- Oben neben der Kamera: Schutzsymbol und Mediensymbol mit Zählern. Das Mediensymbol öffnet eine Glasblase mit nach oben zeigendem Pfeil, X und einem gemeinsamen Downloads/Medien-Umschalter. Die Browserseite bleibt dahinter. Das Drei-Punkte-Menü unten besteht aus einer einzigen Werkzeugblase mit Seitenschutz, Netzwerkfilter, Schutzcenter, VR und Lesezeichen. In beiden Fällen werden inaktive Bedienelemente weich transparenter. Keine separate Medien-/Download-Bereichsnavigation oder Bereichswischgeste.
 
 ## Ansichten
 - Schutzcenter: unabhängige Schutzschalter (interne Navigation nur bei aktivem Seitenschutz), Anzahl ausgeblendeter Werbe-Overlays, Navigationsprotokoll mit Alle/Blockiert/Erlaubt-Filtern, Website-Freigaben und Leeren. Ein entblockter Host bleibt im Protokoll sichtbar.
