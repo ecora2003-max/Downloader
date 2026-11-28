@@ -6,11 +6,13 @@ import java.util.Objects;
 
 /** Keeps the main frame on an explicitly opened document while protection is on. */
 final class NavigationGuard {
-    private boolean enabled = true, internalAllowed = true, loading;
+    private boolean enabled = true, websiteProtected, internalAllowed = true, loading;
     private String anchor = "";
 
-    boolean enabled() { return enabled; }
-    boolean allowsPopup() { return !enabled; }
+    boolean enabled() { return enabled || websiteProtected; }
+    boolean websiteProtected(){return websiteProtected;}
+    void setWebsiteProtection(boolean value){websiteProtected=value;}
+    boolean allowsPopup() { return !enabled(); }
     boolean documentMatches(String target){return sameDocument(anchor,target);}
     /**
      * A real tap can request a second window even for an ordinary internal link.
@@ -18,7 +20,7 @@ final class NavigationGuard {
      * script-created window, an external target, or a different port implicitly.
      */
     boolean allowCapturedInternal(String source,String target,boolean userGesture){
-        return enabled && internalAllowed && userGesture
+        return enabled() && internalAllowed && userGesture
             && MediaClassifier.https(source) && MediaClassifier.https(target)
             && sameDocument(anchor,source) && sameSiteHost(source,target);
     }
@@ -46,7 +48,7 @@ final class NavigationGuard {
 
     boolean allowMainFrame(String target, boolean serverRedirect) {
         if (!MediaClassifier.https(target)) return false;
-        if (!enabled || anchor.isEmpty() || sameDocument(anchor, target)) return true;
+        if (!enabled() || anchor.isEmpty() || sameDocument(anchor, target)) return true;
         if (internalAllowed && sameSiteHost(anchor, target)) return true;
         // Allow canonical HTTPS redirects during an explicit load, not later script/click redirects.
         if (loading && serverRedirect && sameSiteHost(anchor, target)) {
@@ -69,7 +71,7 @@ final class NavigationGuard {
 
     void finished(String url) {
         if (!MediaClassifier.https(url)) return;
-        if (!enabled || anchor.isEmpty() || sameDocument(anchor, url) || (internalAllowed && sameSiteHost(anchor, url))) {
+        if (!enabled() || anchor.isEmpty() || sameDocument(anchor, url) || (internalAllowed && sameSiteHost(anchor, url))) {
             anchor = url;
             loading = false;
         }
