@@ -289,3 +289,11 @@ VR-Scrolltasten bewegen Browser, Listen und Einstellungen um ungefähr 20 %
 der jeweils sichtbaren Höhe. Der Browser animiert den begrenzten Schritt
 ohne PageUp/PageDown-Sprünge; verschachtelte DOM-Container nutzen dieselbe
 Schrittweite.
+
+### 1.8.5: Einklappbare blockierte Seitenwechsel
+
+Die Log-Kachel besitzt rechts eine eigene Chevron-Glasblase; „Leeren“ ist
+links daneben eine schlichte Textaktion. Eingeklappt bleibt allein die Kopfzeile
+mit Zähler und Aktionen sichtbar. Beim Öffnen/Schließen ändern sich Kachelhöhe
+und Position der folgenden Schutzoptionen gemeinsam animiert (180 ms).
+Die letzte Klappstellung bleibt innerhalb der laufenden App erhalten.
