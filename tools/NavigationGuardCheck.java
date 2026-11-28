@@ -70,6 +70,18 @@ public final class NavigationGuardCheck {
         expect(false,second.allowMainFrame("https://external.org/redirect",true));
         second.finished("https://example.org/b");
         expect(false,second.allowMainFrame("https://example.org/c",false));
+        expect(true,second.internalBlocked());
+        second.setInternalBlocked(false,"https://example.org/b");
+        expect(false,second.internalBlocked());
+        expect(true,second.allowMainFrame("https://example.org/c",false));
+        second.setInternalBlocked(true,"https://example.org/c");
+        expect(true,second.internalBlocked());
+        expect(false,second.allowMainFrame("https://example.org/b",false));
+        second.setEnabled(false,"https://example.org/c");
+        expect(true,second.allowMainFrame("https://example.org/b",false));
+        second.setEnabled(true,"https://example.org/c");
+        expect(true,second.internalBlocked());
+        expect(false,second.allowMainFrame("https://example.org/b",false));
         System.out.println(count+" navigation guard checks passed.");
     }
 }
