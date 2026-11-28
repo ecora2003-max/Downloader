@@ -1,0 +1,13 @@
+Downloader network filter uses two unmodified host-list snapshots.
+
+Steven Black, Hosts contributed by Steven Black, MIT license.
+https://github.com/StevenBlack/hosts/blob/master/data/StevenBlack/hosts
+Git blob 91d7439a66fec58719ef31cfe7dec81e3e17d0c3.
+License: network_hosts_stevenblack_LICENSE.txt.
+
+AdAway default blocklist, contributors Kicelo, Dominik Schuermann and contributors listed in commit history. CC BY 3.0.
+https://github.com/AdAway/adaway.github.io/blob/master/hosts.txt
+https://github.com/AdAway/adaway.github.io/commits/master
+https://creativecommons.org/licenses/by/3.0/
+Git blob 1a93d810f516f6d85b76e9cf4243b4224282d44e.
+These snapshots are parsed as exact hostname rules; Downloader also contains independently authored domain suffix and endpoint rules. No live updates or affiliation implied.

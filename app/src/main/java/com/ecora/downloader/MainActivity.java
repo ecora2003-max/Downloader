@@ -56,6 +56,10 @@ public class MainActivity extends Activity {
     private BrowserTab activeTab;
     private final Bookmarks bookmarks=new Bookmarks();
     private final SiteExceptions exceptions=new SiteExceptions();
+    private static final NetworkBlocker NETWORK=new NetworkBlocker();
+    private static boolean networkInitialized;
+    private Switch networkSwitch;
+    private Button networkLogButton;
     private Button bookmarkButton,bookmarkListButton;
     private final class BrowserTab {
         WebView view;
@@ -145,6 +149,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (closed) return;
             if (!paused && activeTab != null && !activeTab.page.isEmpty()) scan();
+            if(!paused&&protectionDialog!=null)refreshNetworkControls();
             handler.postDelayed(this, 1700);
         }
     };
@@ -170,7 +175,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        loadBookmarks();loadExceptions();
+        loadBookmarks();loadExceptions();loadNetworkSettings();installNetworkWorkerFilter();
         try (java.io.InputStream input = getAssets().open("overlay_blocker.js");
              java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096]; int n;
@@ -715,6 +720,8 @@ public class MainActivity extends Activity {
                 return false;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
+                WebResourceResponse blocked=interceptNetwork(req);
+                if(blocked!=null)return blocked;
                 String url=req.getUrl().toString();
                 MediaClassifier.Kind kind=MediaClassifier.networkKind(url);
                 final int g=tab.generation;
@@ -837,6 +844,84 @@ public class MainActivity extends Activity {
         if(tab==activeTab)refreshControls();refreshLog(tab);
         return entry;
     }
+    private void loadNetworkSettings(){
+        android.content.SharedPreferences prefs=getSharedPreferences("network_protection",MODE_PRIVATE);
+        NETWORK.setEnabled(prefs.getBoolean("enabled",true));
+        NETWORK.setAllowed(prefs.getStringSet("allowed_hosts",new HashSet<String>()));
+        if(networkInitialized)return;
+        HashSet<String> hosts=new HashSet<>();
+        for(String asset:new String[]{"network_hosts_stevenblack.txt","network_hosts_adaway.txt"}){
+            try(java.io.Reader reader=new java.io.InputStreamReader(getAssets().open(asset),java.nio.charset.StandardCharsets.UTF_8)){
+                hosts.addAll(NetworkBlocker.readHosts(reader));
+            }catch(java.io.IOException e){android.util.Log.e("Downloader","Netzwerk-Hostliste nicht verfügbar",e);}
+        }
+        NETWORK.setHosts(hosts);networkInitialized=true;
+    }
+    private static void installNetworkWorkerFilter(){
+        try{
+            ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
+                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest req){return interceptNetwork(req);}
+            });
+        }catch(RuntimeException e){android.util.Log.e("Downloader","Service-Worker-Filter nicht verfügbar",e);}
+    }
+    private static WebResourceResponse interceptNetwork(WebResourceRequest req){
+        Uri url=req.getUrl();
+        NetworkBlocker.Match blocked=NETWORK.match(url.getScheme(),url.getHost(),url.getPath());
+        if(blocked==null)return null;
+        NETWORK.record(blocked);
+        boolean main=req.isForMainFrame();
+        String body=main?"<!doctype html><html lang='de'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Netzwerkblocker</title><body style='background:#10161d;color:#ecf6fa;font:16px sans-serif;padding:24px'><h2>Durch Netzwerkblocker blockiert</h2><p>Freigaben findest du im Schutzcenter unter Netzwerkprotokoll.</p></body></html>":"";
+        java.util.Map<String,String> headers=new java.util.HashMap<>();
+        headers.put("Cache-Control","no-store");headers.put("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'");
+        headers.put("X-Content-Type-Options","nosniff");
+        return new WebResourceResponse(main?"text/html":"text/plain","UTF-8",403,"Blocked",headers,
+            new ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+    private void saveNetworkSettings(){
+        getSharedPreferences("network_protection",MODE_PRIVATE).edit().putBoolean("enabled",NETWORK.enabled())
+            .putStringSet("allowed_hosts",new HashSet<>(NETWORK.allowedHosts())).apply();
+        refreshNetworkControls();
+    }
+    private void refreshNetworkControls(){
+        if(networkLogButton!=null)networkLogButton.setText("Netzwerkprotokoll · "+NETWORK.total()+" blockiert  ›");
+    }
+    private boolean networkAllowsDownload(String url){
+        NetworkBlocker.Match m=NETWORK.matchUrl(url);
+        if(m==null)return true;
+        NETWORK.record(m);refreshNetworkControls();toast("Download durch Netzwerkblocker blockiert");return false;
+    }
+    private void showNetworkLog(){
+        List<NetworkBlocker.Entry> entries=NETWORK.entries();
+        String[] labels=new String[entries.size()];
+        for(int i=0;i<labels.length;i++){
+            NetworkBlocker.Entry e=entries.get(i);
+            labels[i]=e.host+"\n"+e.count+" blockiert · "+e.reason+(NETWORK.isAllowed(e.host)?" · Freigegeben":"");
+        }
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Netzwerkprotokoll · "+NETWORK.total())
+            .setNeutralButton("Freigaben",(d,w)->showNetworkExceptions())
+            .setNegativeButton("Schließen",null).setPositiveButton("Leeren",(d,w)->{NETWORK.clear();refreshNetworkControls();showNetworkLog();});
+        if(entries.isEmpty())builder.setMessage("Keine blockierten Netzwerkanfragen. "+NETWORK.hostCount()+" Hostregeln geladen.");
+        else builder.setItems(labels,(d,i)->confirmNetworkException(entries.get(i).host,this::showNetworkLog));
+        builder.show();
+    }
+    private void showNetworkExceptions(){
+        ArrayList<String> hosts=new ArrayList<>(NETWORK.allowedHosts());java.util.Collections.sort(hosts);
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Netzwerk-Freigaben")
+            .setNegativeButton("Zurück",(d,w)->showNetworkLog());
+        if(hosts.isEmpty())builder.setMessage("Keine freigegebenen Hosts");
+        else builder.setItems(hosts.toArray(new String[0]),(d,i)->confirmNetworkException(hosts.get(i),this::showNetworkExceptions));
+        builder.show();
+    }
+    private void confirmNetworkException(String host,Runnable backToList){
+        boolean allowed=NETWORK.isAllowed(host);
+        new AlertDialog.Builder(this).setTitle(allowed?"Host wieder blockieren?":"Host freigeben?")
+            .setMessage(host+(allowed?"\n\nDie Blockierregeln gelten wieder.":"\n\nAlle Anfragen an genau diesen Host werden vom Netzwerkblocker ausgenommen, auch in anderen Tabs."))
+            .setNegativeButton("Abbrechen",(d,w)->backToList.run())
+            .setPositiveButton(allowed?"Blockieren":"Freigeben",(d,w)->{
+                if(allowed)NETWORK.revoke(host);else NETWORK.allow(host);
+                saveNetworkSettings();toast("Seite bei Bedarf neu laden");backToList.run();
+            }).show();
+    }
     private void loadExceptions(){
         for(String key:getSharedPreferences("site_exceptions",MODE_PRIVATE).getStringSet("hosts",new HashSet<String>()))
             exceptions.restore(key);
@@ -887,6 +972,8 @@ public class MainActivity extends Activity {
         internalSwitch.setChecked(tab.guard.internalAllowed());internalSwitch.setEnabled(tab.guard.enabled());internalSwitch.setAlpha(tab.guard.enabled()?1f:.45f);
         overlaySwitch.setChecked(tab.overlayProtection);overlaySwitch.setEnabled(!overlayScript.isEmpty());
         overlaySwitch.setText("Werbe-Overlays"+(tab.overlayProtection?" · "+tab.hiddenOverlays+" ausgeblendet":""));
+        if(networkSwitch!=null)networkSwitch.setChecked(NETWORK.enabled());
+        refreshNetworkControls();
         bindingProtection=false;
     }
     private void showLog(BrowserTab tab){
@@ -902,7 +989,13 @@ public class MainActivity extends Activity {
         protectionSwitch=protectionToggle("Seitenschutz");
         internalSwitch=protectionToggle("Interne Seitenwechsel");
         overlaySwitch=protectionToggle("Werbe-Overlays");
-        for(Switch s:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch})body.addView(s,new LinearLayout.LayoutParams(-1,dp(43)));
+        networkSwitch=protectionToggle("Netzwerkblocker (appweit)");
+        for(Switch s:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(s,new LinearLayout.LayoutParams(-1,dp(43)));
+        networkLogButton=button("",false);networkLogButton.setTextSize(12);networkLogButton.setTextColor(ACCENT);
+        networkLogButton.setOnClickListener(v->showNetworkLog());body.addView(networkLogButton,new LinearLayout.LayoutParams(-1,dp(38)));
+        networkSwitch.setOnCheckedChangeListener((v,enabled)->{
+            if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
+        });
         protectionSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection||tab.closed)return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;refreshControls();
         });
@@ -968,7 +1061,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(90),dp(42));cp.setMargins(dp(7),0,0,0);actions.addView(clear,cp);
         body.addView(actions);
         int availableHeight=appRoot.getHeight()>0?appRoot.getHeight():getResources().getDisplayMetrics().heightPixels;
-        boolean compactSheet=availableHeight<dp(480);
+        boolean compactSheet=availableHeight<dp(570);
         if(compactSheet){
             listArea.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(185)));
             ScrollView sheetScroll=new ScrollView(this);sheetScroll.setFillViewport(true);
@@ -987,7 +1080,7 @@ public class MainActivity extends Activity {
                     else if(which==1)confirmException(url);else copyText(url);
                 }).show();
         });
-        dialog.setOnDismissListener(d->{if(protectionDialog==dialog){protectionDialog=null;loggedTab=null;logAdapter=null;protectionSwitch=null;internalSwitch=null;overlaySwitch=null;protectionCount=null;}});
+        dialog.setOnDismissListener(d->{if(protectionDialog==dialog){protectionDialog=null;loggedTab=null;logAdapter=null;protectionSwitch=null;internalSwitch=null;overlaySwitch=null;networkSwitch=null;networkLogButton=null;protectionCount=null;}});
         dialog.show();
         android.view.Window w=dialog.getWindow();if(w!=null){
             w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);
@@ -1153,6 +1246,7 @@ public class MainActivity extends Activity {
         });
     }
     private boolean upsert(BrowserTab tab,String url,MediaClassifier.Kind kind,String source,boolean playing){
+        if(NETWORK.matchUrl(url)!=null)return false;
         LinkedHashMap<String,Item> items=tab.items;
         // Keep candidates separate and do not persist media URLs or forward credentials.
         Item old=items.get(url);
@@ -1325,6 +1419,7 @@ public class MainActivity extends Activity {
             toast(DownloadPolicy.isManifest(url,mime)?"Stream-Playlist: kein direkter Dateidownload.":"Download-Adresse nicht unterstützt.");
             return;
         }
+        if(!networkAllowsDownload(url))return;
         String rawName=URLUtil.guessFileName(url,disposition,mime);
         DownloadSpec request=new DownloadSpec(url,DownloadPolicy.safeFilename(rawName),mime,length);
         String host=Uri.parse(url).getHost();
@@ -1356,7 +1451,7 @@ public class MainActivity extends Activity {
     }
 
     private void enqueueDownload(DownloadSpec spec){
-        if(closed||!DownloadPolicy.allowed(spec.url,spec.mime))return;
+        if(closed||!DownloadPolicy.allowed(spec.url,spec.mime)||!networkAllowsDownload(spec.url))return;
         try{
             DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
             if(manager==null){toast("Downloadmanager nicht verfügbar.");return;}

@@ -29,3 +29,6 @@
 
 ## 1.1.0 – Kontextmenü
 Langes Drücken auf HTTPS-Links, Bilder und verlinkte Bilder öffnet ein natives, dunkles Auswahlmenü mit zielbezogenen Aktionen. Bei verlinkten Bildern Linkziel und Bildquelle aus WebView getrennt abrufen; veraltete Antworten nach Tab-/Dokumentwechsel oder Berührung verwerfen. Öffnen, neuer Tab, Kopieren, Teilen und bestätigte Downloads verwenden die vorhandenen App-Funktionen. Geräte-Abnahme: normalen Link, Direktdatei, Bild, verlinktes Bild, Textauswahl und Abbruch testen.
+
+## Netzwerkfilter (1.2.0)
+Das Schutzcenter enthält zusätzlich einen appweiten Netzwerkschalter sowie einen eigenen Netzwerkprotokoll-Button. Jede WebView- und gemeldete Service-Worker-HTTP(S)-Anfrage trifft zunächst auf die gemeinsame thread-sichere Netzwerkregelprüfung. Treffer werden vor der Medienerkennung mit lokal erzeugter 403-Antwort beendet; das Netzwerkprotokoll erfasst nur Host, Regeltyp und Häufigkeit. Exakte Hostausnahmen und der Schalter werden lokal gespeichert, Protokolle bleiben flüchtig. Die Navigationstabelle und der kompakte Werkzeug-Pill bleiben unverändert. Die Filterung arbeitet mit statischen Hostlisten, disjunkten Werbe-/Tracking-Domainregeln und selektiven Endpunkten auf gemischt genutzten Hosts; sie ist nicht mit systemweitem Netzwerkschutz gleichzusetzen.
