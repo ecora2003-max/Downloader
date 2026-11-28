@@ -120,3 +120,14 @@ beiden Zuständen nur die Chevron-Breite; Inhalte enden oberhalb der Fußzeile.
 RenderEffect wird auf die inaktive Karte beschränkt, mit Transparenz als
 Fallback. Netzwerkprotokoll und Blocklisten-Einstellungen bleiben über die
 Langdruck-Aktion des Werbe-/Trackingschalters erreichbar, ohne eigene Kachel.
+
+## 1.9.0 – Gesamte Schutzcenter-Fläche im Hintergrund
+Die Notch-Blase besteht aus einer separaten GlassDrawable-Fläche und
+einer darüberliegenden Inhaltsgruppe im gemeinsamen bewegten Frame.
+Die Focus-Animation verändert nur die äußere Glasfläche, inaktive
+Schutzkarte, Schutzschalter und Schließen-Aktion. Die aktive Karte bleibt
+ungefiltert; ihre Materialdeckkraft kompensiert näherungsweise die
+reduzierte Deckkraft der äußeren Fläche. Beim A/B-Wechsel bleibt
+die Summe der Fokusfortschritte konstant, sodass die große Fläche
+nicht pulsiert. Alle Effekte werden beim Schließen oder beim Wechsel
+zum Medienfenster zurückgesetzt.

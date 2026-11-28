@@ -340,3 +340,12 @@ und auf geeigneten Geräten ab Android 12 leicht unscharf. Bei zwei geschlossene
 Öffnen weich links neben dem Pfeil und sind beim Schließen wieder unsichtbar.
 Die Netzwerkprotokoll-Kachel entfällt; per langem Druck auf
 „Werbe- & Trackingschutz“ bleiben Netzwerkfreigaben und Blocklisten erreichbar.
+
+### 1.9.0: Fokus der gesamten Schutzcenter-Blase
+
+Beim Öffnen einer Schutzkarte treten die große Glasfläche, die andere
+Schutzkarte, die Schalter und der Schließen-Knopf dezent zurück.
+Die Glasfläche ist separat gerendert; die offene Karte bleibt scharf
+und ihre ungefähre Materialdeckkraft wird erhalten. Die Unschärfe
+beträgt maximal 0,6 dp und ist somit wesentlich dezenter als zuvor.
+Das Medien-/Downloadfenster behält seine bisherige Darstellung.
