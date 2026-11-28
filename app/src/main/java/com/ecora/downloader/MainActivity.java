@@ -2408,10 +2408,9 @@ public class MainActivity extends Activity {
         downloadsSummary=text("0 Downloads",13,MUTED,false);
         heading.addView(downloadsSummary,new LinearLayout.LayoutParams(0,-2,1));
         Button local=iconButton("file","Lokale Videodatei öffnen",20);
-        local.setBackground(glass(glassTint(90),17,true,false));local.setOnClickListener(v->pickLocalVideo());
+        local.setOnClickListener(v->pickLocalVideo());
         heading.addView(local,new LinearLayout.LayoutParams(dp(38),dp(34)));
-        Button refresh=button("↻",false);refresh.setContentDescription("Downloads aktualisieren");
-        refresh.setBackground(glass(glassTint(90),17,true,false));
+        Button refresh=iconButton("refresh","Downloads aktualisieren",20);
         refresh.setOnClickListener(v->refreshDownloads());
         LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(38),dp(34));rp.leftMargin=dp(5);heading.addView(refresh,rp);
         downloadsPanel.addView(heading);
