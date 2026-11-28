@@ -21,6 +21,52 @@ final class BrowserChromePolicy {
     static int statusBandHeight(int safeTop,int counterTop,int counterHeight,int statusCenter,int statusHalfHeight){
         return Math.max(safeTop,Math.max(counterTop+counterHeight,Math.max(0,statusCenter-statusHalfHeight)+2*statusHalfHeight));
     }
+    /** Responsive status geometry in window pixels. Hit targets may extend below the visual band. */
+    static final class StatusLayout {
+        final int edge, statusCenter, counterCenter, counterLeft, side, gap, band;
+        StatusLayout(int edge,int statusCenter,int counterCenter,int counterLeft,int side,int gap,int band){
+            this.edge=edge;this.statusCenter=statusCenter;this.counterCenter=counterCenter;
+            this.counterLeft=counterLeft;this.side=side;this.gap=gap;this.band=band;
+        }
+    }
+    static StatusLayout statusLayout(int width,int safeLeft,int safeRight,int safeTop,
+            int cameraLeft,int cameraRight,int cameraCenterY,int counterWidth,int clockWidth,int rightWidth,float density){
+        int usable=Math.max(0,width-safeLeft-safeRight);
+        int edge=Math.min(Math.round(usable*.064f),Math.round(40*density));
+        int spacing=Math.round(4*density),halfVisual=Math.round(11*density),halfRow=Math.round(14*density);
+        int side=Math.min(counterWidth,usable/2);
+        int centerX=safeLeft+usable/2;
+        boolean camera=cameraRight>cameraLeft;
+        int cameraX=(cameraLeft+cameraRight)/2;
+        boolean central=camera&&Math.abs(cameraX-centerX)<=usable*.07f
+            &&cameraRight-cameraLeft<=usable*.16f;
+        int statusCenter=Math.max(halfRow,safeTop/2);
+        if(central)statusCenter=Math.max(halfRow,cameraCenterY);
+        // Keep the outside groups clear of non-central cutouts and unusually wide camera areas.
+        if(camera&&(!central||safeLeft+edge+clockWidth+spacing>cameraLeft
+                ||width-safeRight-edge-rightWidth-spacing<cameraRight)){
+            central=false;statusCenter=safeTop+halfRow;
+        }
+        int middle=central?cameraX:centerX;
+        // Desired counter centres: about 38.5% and 61.5% of usable width.
+        int offset=Math.round(usable*.115f);
+        int gap=Math.max(0,2*offset-side);
+        if(central)gap=Math.max(gap,cameraRight-cameraLeft+2*spacing);
+        int left=middle-side-gap/2;
+        boolean fits=left>=safeLeft+edge+clockWidth+spacing &&
+            left+2*side+gap<=width-safeRight-edge-rightWidth-spacing;
+        int counterCenter=statusCenter;
+        if(!fits){
+            // Only unusually narrow windows / large text use a second, centred counter row.
+            counterCenter=Math.max(safeTop,statusCenter+halfVisual)+halfRow+spacing;
+            gap=Math.max(0,Math.min(gap,usable-2*side));left=safeLeft+(usable-2*side-gap)/2;
+        }
+        int band=Math.max(safeTop,Math.max(statusCenter,counterCenter)+halfVisual);
+        return new StatusLayout(edge,statusCenter,counterCenter,left,side,gap,band);
+    }
+    static boolean customStatusVisible(boolean vr,boolean playing,boolean nativeVisible){
+        return showStatus(vr,playing)&&!nativeVisible;
+    }
     static int reservedTop(boolean vr,boolean fullscreen,boolean playing,int safeTop,int bandHeight){
         // Fullscreen and VR use the original uninterrupted canvas. Inline playback
         // still respects a physical display cutout even though its status UI is hidden.
