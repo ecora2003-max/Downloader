@@ -63,8 +63,17 @@ final class BrowserChromePolicy {
     static int toggleProtectionDisclosure(int current,int target){
         return current==target?-1:target;
     }
-    static float protectionInactiveAlpha(float progress){return 1f-.24f*unit(progress);}
-    static int protectionBlurStep(float progress){return browserBlurStep(.42f*unit(progress));}
+    static float protectionFocusProgress(float dimA,float dimB){return unit(dimA+dimB);}
+    static float protectionInactiveAlpha(float progress){return 1f-.12f*unit(progress);}
+    static float protectionSurfaceAlpha(float progress){return 1f-.18f*unit(progress);}
+    static int protectionBlurStep(float progress){return browserBlurStep(.16f*unit(progress));}
+    // Preserve the focused card's approximate composite opacity above the faded shell.
+    static int protectionFocusedMaterialAlpha(float focus,float ownDim){
+        final float original=92f/255f,outer=NOTCH_SURFACE_ALPHA/255f;
+        float behind=outer*protectionSurfaceAlpha(focus);
+        float compensated=1f-(1f-original)*(1f-outer)/(1f-behind);
+        return Math.round(255f*(original+(compensated-original)*(1f-unit(ownDim))));
+    }
     static float protectionClosingActionAlpha(float start,float progress){
         return start*(1f-unit(progress*2.5f));
     }
