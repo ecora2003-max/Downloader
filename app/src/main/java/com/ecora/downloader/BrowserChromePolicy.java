@@ -10,11 +10,12 @@ final class BrowserChromePolicy {
         return !vr&&!playing&&browser&&!overview;
     }
     static final float TAB_CARD_OPACITY=.80f;
+    static final int TAB_PREVIEW_GAP_DP=8;
     static int tabOverviewHeadingOffsetDp(int screenHeightDp){
         return Math.max(12,Math.min(36,Math.round(screenHeightDp*.036f)));
     }
     static int tabOverviewGridGapDp(int screenHeightDp){
-        return Math.max(18,Math.min(30,Math.round(screenHeightDp*.032f)));
+        return Math.max(20,Math.min(38,Math.round(screenHeightDp*.040f)));
     }
     static int tabOverviewHeaderHeight(int closeHeight,int headingOffset,int headingHeight){
         return Math.max(closeHeight,headingOffset+headingHeight);
