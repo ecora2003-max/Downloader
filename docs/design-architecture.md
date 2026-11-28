@@ -102,3 +102,11 @@ reaktiviert bestehende Einträge ohne Duplikate. Jede Zeile besitzt rechts
 einen eigenen Schalter; Deaktivierung lässt den Host gespeichert und
 stellt für ihn das normale Tab-Verhalten wieder her. Die Höhenberechnung
 berücksichtigt die Aktivierungsaktion jetzt ausschließlich in Karte B.
+
+## 1.8.8 – Disclosure mit mitwandernden Aktionen
+ProtectionFoldCard misst die Kopfzeile und untere Aktionszeile getrennt.
+Im eingeklappten Zustand liegen sie nebeneinander; die erweiterte Inhaltszone
+wird ausschließlich zwischen Kopfzeile und unterer Aktionszeile gemessen.
+Die Pfeilrotation verwendet den gleichen 180-ms-Animator wie die Kartenhöhe,
+einschließlich unterbrochener und umgekehrter Animationen. Nur das Pfeilsymbol
+rotiert, nicht seine Glasfläche. Die Website-Regeln bleiben unverändert.
