@@ -450,7 +450,7 @@ public class MainActivity extends Activity {
     private String libraryMode="media";
     private android.graphics.PointF libraryOrigin;
     private ValueAnimator overlayOpacityAnimator;
-    private float chromeDim,shieldDim,chromeTarget=-1,shieldTarget=-1;
+    private float chromeDim,libraryDim,chromeTarget=-1,libraryTarget=-1;
     private LinearLayout floatingStatus;
     private Button quickProtection,quickNetwork;
     private void initPalette(){
@@ -1941,30 +1941,36 @@ public class MainActivity extends Activity {
     }
     private void refreshOverlayOpacity(){
         float c=toolsExpanded||libraryOpen?1f:0f;
-        float sh=libraryOpen?1f:0f;
-        if(animateChrome()&&chromeTarget==c&&shieldTarget==sh)return;
-        chromeTarget=c;shieldTarget=sh;
+        float lib=libraryOpen?1f:0f;
+        if(animateChrome()&&chromeTarget==c&&libraryTarget==lib)return;
+        chromeTarget=c;libraryTarget=lib;
         if(overlayOpacityAnimator!=null){overlayOpacityAnimator.cancel();overlayOpacityAnimator=null;}
         if(!animateChrome()||!ValueAnimator.areAnimatorsEnabled()||
-                (chromeDim==c&&shieldDim==sh)){applyOverlayOpacity(c,sh);return;}
-        final float from=chromeDim,fromShield=shieldDim;
+                (chromeDim==c&&libraryDim==lib)){applyOverlayOpacity(c,lib);return;}
+        final float from=chromeDim,fromLibrary=libraryDim;
         overlayOpacityAnimator=ValueAnimator.ofFloat(0,1);
         overlayOpacityAnimator.setDuration(175);
         overlayOpacityAnimator.setInterpolator(new android.view.animation.DecelerateInterpolator());
         overlayOpacityAnimator.addUpdateListener(a->{
             float f=(Float)a.getAnimatedValue();
-            applyOverlayOpacity(from+(c-from)*f,fromShield+(sh-fromShield)*f);
+            applyOverlayOpacity(from+(c-from)*f,fromLibrary+(lib-fromLibrary)*f);
         });
         overlayOpacityAnimator.start();
     }
-    private void applyOverlayOpacity(float chrome,float shield){
-        chromeDim=chrome;shieldDim=shield;
+    private void applyOverlayOpacity(float chrome,float library){
+        chromeDim=chrome;libraryDim=library;
         int alpha=BrowserChromePolicy.dimChromeAlpha(chrome);
         for(GlassDrawable tile:new GlassDrawable[]{historyGlass,chromeGlass,actionsGlass})
             if(tile!=null)tile.setAlpha(alpha);
         if(collapsedChrome!=null&&collapsedChrome.getBackground() instanceof GlassDrawable)
             ((GlassDrawable)collapsedChrome.getBackground()).setAlpha(alpha);
-        if(blockedLabel!=null)blockedLabel.setAlpha(BrowserChromePolicy.dimShortcutAlpha(shield));
+        // Fade complete tiles rather than just the material: URL text, counters,
+        // icons and contours recede together without changing their hit targets.
+        // Apply this to the children, not the toolbar/status parent, so the
+        // independent scroll/native-status visibility animations cannot reset it.
+        float inactive=BrowserChromePolicy.inactiveControlAlpha(library);
+        for(View control:new View[]{historyTile,addressTile,actionsTile,blockedLabel,mediaCounter})
+            if(control!=null)control.setAlpha(inactive);
     }
     private void buildMedia(){
         mediaPanel=vertical();mediaPanel.setPadding(dp(2),0,dp(2),0);
