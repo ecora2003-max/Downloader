@@ -82,6 +82,40 @@ public final class NavigationGuardCheck {
         second.setEnabled(true,"https://example.org/c");
         expect(true,second.internalBlocked());
         expect(false,second.allowMainFrame("https://example.org/b",false));
+        NavigationGuard internal=new NavigationGuard();
+        String source="https://example.org/video";
+        internal.authorize(source);internal.finished(source);
+        // Internal target=_blank is an ordinary link when intentionally tapped.
+        expect(true,internal.allowCapturedInternal(source,"https://example.org/next",true));
+        expect(true,internal.allowCapturedInternal(source,"https://www.example.org/next",true));
+        expect(false,internal.allowCapturedInternal(source,"https://example.org/next",false));
+        expect(false,internal.allowCapturedInternal(source,"https://ad.example.net/next",true));
+        expect(false,internal.allowCapturedInternal(source,"https://example.org.evil.net/next",true));
+        expect(false,internal.allowCapturedInternal(source,"https://api.example.org/next",true));
+        expect(false,internal.allowCapturedInternal(source,"https://example.org:444/next",true));
+        expect(false,internal.allowCapturedInternal(source,"http://example.org/next",true));
+        expect(false,internal.allowCapturedInternal(source,"https://example.org@evil.org/next",true));
+        expect(false,internal.allowCapturedInternal("https://example.org/stale","https://example.org/next",true));
+        internal.setInternalBlocked(true,source);
+        expect(false,internal.allowCapturedInternal(source,"https://example.org/next",true));
+        expect(false,internal.allowMainFrame("https://example.org/next",false));
+        internal.setInternalBlocked(false,source);
+        expect(true,internal.allowMainFrame("https://example.org/next",false));
+        expect(true,internal.allowCapturedInternal(source,"https://example.org/next",true));
+        internal.visited("https://example.org/spa/next");
+        expect(true,internal.documentMatches("https://example.org/spa/next"));
+        expect(false,internal.allowCapturedInternal(source,"https://example.org/another",true));
+        expect(true,internal.allowCapturedInternal("https://example.org/spa/next","https://example.org/another",true));
+        internal.visited("https://evil.org/redirect");
+        expect(true,internal.documentMatches("https://example.org/spa/next"));
+        internal.setInternalBlocked(true,"https://example.org/spa/next");
+        internal.visited("https://example.org/blocked");
+        expect(true,internal.documentMatches("https://example.org/spa/next"));
+        internal.setEnabled(false,"https://example.org/spa/next");
+        expect(true,internal.allowsPopup());
+        expect(true,internal.allowMainFrame("https://example.org/next",false));
+        internal.visited("https://other.org/next");
+        expect(true,internal.documentMatches("https://other.org/next"));
         System.out.println(count+" navigation guard checks passed.");
     }
 }
