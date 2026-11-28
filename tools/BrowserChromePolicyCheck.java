@@ -92,6 +92,17 @@ final class BrowserChromePolicyCheck {
         check(Math.abs(BrowserChromePolicy.browserContentAlpha(1)-.64f)<.001f);
         check(BrowserChromePolicy.browserTileAlpha(1)>BrowserChromePolicy.inactiveControlAlpha(1));
         check(BrowserChromePolicy.browserContentAlpha(.5f)<1f&&BrowserChromePolicy.browserContentAlpha(.5f)>BrowserChromePolicy.browserContentAlpha(1));
+        check(BrowserChromePolicy.toolPointer(280,5,54,8,396)==304);
+        check(BrowserChromePolicy.toolPointer(280,59,54,8,396)==358);
+        check(BrowserChromePolicy.toolbarBottom(24,320,true)==320);
+        check(BrowserChromePolicy.toolbarBottom(24,320,false)==24);
+        check(BrowserChromePolicy.toolbarBottom(24,0,true)==24);
+        check(BrowserChromePolicy.toolbarCovered(24,320,false));
+        check(!BrowserChromePolicy.toolbarCovered(24,320,true));
+        check(!BrowserChromePolicy.toolbarCovered(24,0,false));
+        check(BrowserChromePolicy.diagonalHeadingInset(24.5f,14.5f)==10);
+        check(BrowserChromePolicy.diagonalHeadingInset(49f,29f)==20);
+        check(BrowserChromePolicy.diagonalHeadingInset(7f,8f)==0);
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA==218);
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.browserTileAlpha(1));
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.inactiveControlAlpha(1));
