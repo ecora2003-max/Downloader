@@ -120,6 +120,22 @@ final class BrowserChromePolicyCheck {
         check(cards[0]==220&&cards[1]==140&&cards[2]==620);
         cards=BrowserChromePolicy.protectionCardHeights(340,260,56,56,164,84,false,false);
         check(cards[0]==56&&cards[1]==56&&cards[2]==372);
+        // Heading and bottom controls share one row when folded.
+        check(BrowserChromePolicy.disclosureFooterTop(40,40)==0);
+        check(BrowserChromePolicy.disclosureDetailsHeight(40,40,40,4)==0);
+        check(BrowserChromePolicy.disclosureFooterTop(340,40)==300);
+        check(BrowserChromePolicy.disclosureDetailsHeight(340,40,40,4)==256);
+        for(int height=40;height<=360;height++){
+            int d=BrowserChromePolicy.disclosureDetailsHeight(height,40,40,4);
+            int footer=BrowserChromePolicy.disclosureFooterTop(height,40);
+            check(d==0||40+d+4<=footer);
+        }
+        check(BrowserChromePolicy.disclosureRotation(0f,true,0f)==0f);
+        check(BrowserChromePolicy.disclosureRotation(0f,true,.5f)==90f);
+        check(BrowserChromePolicy.disclosureRotation(0f,true,1f)==180f);
+        check(BrowserChromePolicy.disclosureRotation(180f,false,.5f)==90f);
+        check(BrowserChromePolicy.disclosureRotation(90f,false,.5f)==45f);
+        check(BrowserChromePolicy.disclosureRotation(90f,true,.5f)==135f);
         check(BrowserChromePolicy.foldHeight(453,56,0f)==453);
         check(BrowserChromePolicy.foldHeight(453,56,1f)==56);
         check(BrowserChromePolicy.foldHeight(56,453,.5f)==255);

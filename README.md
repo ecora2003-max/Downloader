@@ -322,3 +322,11 @@ Beim Update wird der frühere gemeinsame Schalter auf die vorhandenen
 Einträge übertragen; alle Einträge und individuellen Zustände bleiben
 lokal gespeichert. Die Karte der blockierten Navigationen (A) behält nur
 das Blockprotokoll mit Freigeben/Blocken und Freigegeben.
+
+### 1.8.8: Mitwandernde Aufklapp-Pfeile
+
+Beide Schutzkarten verankern den Chevron rechts an der Unterkante.
+Beim Auf- und Zuklappen wandern die Pfeile mit der Kante und drehen sich
+synchron um 180 Grad. Die Aktion „Leeren“ bewegt sich in Karte A mit.
+Die scrollbaren Inhalte und unteren Inhaltsaktionen enden stets oberhalb
+der Pfeilzeile, ohne diese zu überdecken.
