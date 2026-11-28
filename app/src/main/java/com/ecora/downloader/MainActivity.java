@@ -542,8 +542,8 @@ public class MainActivity extends Activity {
     private float blockedFocusDim,siteFocusDim;
     private boolean protectionFocusBlurUnavailable;
     private BaseAdapter siteAdapter;
-    private boolean siteLogExpanded;
-    private boolean blockedLogExpanded=true;
+    private boolean siteLogExpanded=BrowserChromePolicy.INITIAL_PROTECTION_DISCLOSURE==1;
+    private boolean blockedLogExpanded=BrowserChromePolicy.INITIAL_PROTECTION_DISCLOSURE==0;
     private ValueAnimator blockedFoldAnimator;
     private View grantedScrim;
     private BaseAdapter grantedAdapter;

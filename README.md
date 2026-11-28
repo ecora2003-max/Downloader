@@ -375,3 +375,11 @@ der Höhenanimation ein, sobald die mitwandernde Fußzeile genügend
 Abstand zur Kopfzeile hat. Beide Aktionen erreichen ihre volle
 Deckkraft noch vor dem Ende des Ausfahrens. Die Fokus-Transparenz
 von 60 % bleibt unverändert.
+
+### 1.9.5: Korrekte Startstellung und 55 % Fokus-Deckkraft
+
+Nach einem App-Neustart sind beide Schutzkarten eingeklappt; beide Pfeile
+zeigen nach unten und die unteren Aktionen sind verborgen. Beim Öffnen
+erscheinen die Aktionen weiterhin während der Höhenanimation.
+Die große Schutzcenter-Fläche und die inaktiven Inhalte verwenden nun
+55 % ihrer Ausgangsdeckkraft; aktive Karte und Unschärfe bleiben unverändert.

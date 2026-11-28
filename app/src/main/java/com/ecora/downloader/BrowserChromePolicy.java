@@ -60,12 +60,14 @@ final class BrowserChromePolicy {
         else if(bOpen)b+=free;
         return new int[]{a,b,Math.max(viewport,other+a+b)};
     }
+    // The protection center starts with neither disclosure expanded.
+    static final int INITIAL_PROTECTION_DISCLOSURE=-1;
     static int toggleProtectionDisclosure(int current,int target){
         return current==target?-1:target;
     }
     static float protectionFocusProgress(float dimA,float dimB){return unit(dimA+dimB);}
     static float protectionInactiveAlpha(float progress){return protectionSurfaceAlpha(progress);}
-    static float protectionSurfaceAlpha(float progress){return 1f-.40f*unit(progress);}
+    static float protectionSurfaceAlpha(float progress){return 1f-.45f*unit(progress);}
     static int protectionBlurStep(float progress){return browserBlurStep(.16f*unit(progress));}
     // Preserve the focused card's approximate composite opacity above the faded shell.
     static int protectionFocusedMaterialAlpha(float focus,float ownDim){
