@@ -22,6 +22,18 @@ public final class BlockedLogCheck {
         expect(log.count()==602);
         expect(log.snapshot().size()==BlockedLog.LIMIT);
         log.clear();expect(log.count()==0&&log.snapshot().isEmpty());
+        expect(log.blockedCount()==0);
+        BlockedLog.Entry denied=log.add(null,"Pop-up");
+        BlockedLog.Entry permitted=log.add("https://example.org/","Erlaubt",true);
+        expect(log.count()==2&&log.blockedCount()==1&&permitted.allowed());
+        other.markAllowed(denied);expect(log.blockedCount()==1&&!denied.allowed());
+        log.markAllowed(denied);expect(log.blockedCount()==0&&denied.allowed());
+        log.markAllowed(denied);expect(log.blockedCount()==0);
+        BlockedLog.Entry pending=log.add(null,"Pop-up");
+        for(int i=0;i<600;i++)log.add("https://example.org/"+i,"Blockiert");
+        expect(log.blockedCount()==601&&log.snapshot().size()==BlockedLog.LIMIT);
+        log.markAllowed(pending);expect(log.blockedCount()==600);
+        log.clear();log.markAllowed(denied);expect(log.blockedCount()==0&&log.count()==0);
         System.out.println(count+" blocked log checks passed.");
     }
 }
