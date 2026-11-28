@@ -2036,7 +2036,7 @@ public class MainActivity extends Activity {
             if(!enabled)tab.hiddenOverlays=0;refreshProtectionSwitches(tab);scanOverlays(tab);
         });
         refreshProtectionSwitches(tab);
-        finishProtectionActions(false);
+        finishProtectionActions();
         applyProtectionFocus(siteLogExpanded?1f:0f,blockedLogExpanded?1f:0f);
         buildGrantedOverlay();
         layoutProtectionLayers();
@@ -2243,22 +2243,9 @@ public class MainActivity extends Activity {
         action.setAlpha(alpha);action.setVisibility(alpha>0f?View.VISIBLE:View.INVISIBLE);
         action.setImportantForAccessibility(alpha>0f?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
-    private void cancelProtectionActionFades(){
-        for(View action:new View[]{blockedFooterAction,siteFooterAction})if(action!=null)action.animate().cancel();
-    }
-    private void finishProtectionAction(View action,boolean expanded,boolean animate){
-        if(action==null)return;
-        action.animate().cancel();
-        if(!expanded||!animate){setProtectionActionAlpha(action,expanded?1f:0f);return;}
-        // The height animator has finished: only now reveal the action.
-        action.setAlpha(0f);action.setVisibility(View.VISIBLE);
-        action.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        action.animate().alpha(1f).setDuration(115)
-            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-    }
-    private void finishProtectionActions(boolean animate){
-        finishProtectionAction(blockedFooterAction,blockedLogExpanded,animate);
-        finishProtectionAction(siteFooterAction,siteLogExpanded,animate);
+    private void finishProtectionActions(){
+        setProtectionActionAlpha(blockedFooterAction,blockedLogExpanded?1f:0f);
+        setProtectionActionAlpha(siteFooterAction,siteLogExpanded?1f:0f);
     }
     private void refreshProtectionDismissOpacity(){
         if(notchDismiss!=null)notchDismiss.setAlpha(BrowserChromePolicy.grantedBackdropAlpha(grantedProgress)
@@ -2308,7 +2295,7 @@ public class MainActivity extends Activity {
     private void toggleBlockedLog(){toggleProtectionCard(true);}
     private void toggleProtectionCard(boolean blocked){
         if(!protectionOpen||grantedOpen||blockedCard==null||siteCard==null)return;
-        cancelBlockedFold();cancelProtectionActionFades();
+        cancelBlockedFold();
         int current=blockedLogExpanded?0:siteLogExpanded?1:-1;
         int selected=BrowserChromePolicy.toggleProtectionDisclosure(current,blocked?0:1);
         blockedLogExpanded=selected==0;siteLogExpanded=selected==1;
@@ -2316,14 +2303,15 @@ public class MainActivity extends Activity {
         final float dimStartA=blockedFocusDim,dimStartB=siteFocusDim;
         final float dimEndA=siteLogExpanded?1f:0f,dimEndB=blockedLogExpanded?1f:0f;
         final float actionStartA=blockedFooterAction.getAlpha(),actionStartB=siteFooterAction.getAlpha();
-        if(blockedLogExpanded)setProtectionActionAlpha(blockedFooterAction,0f);
-        if(siteLogExpanded)setProtectionActionAlpha(siteFooterAction,0f);
+        final int safeA=cardHeaderHeight(blockedCard,blockedHeader)+dp(40)+dp(4);
+        final int safeB=cardHeaderHeight(siteCard,siteHeader)+dp(40)+dp(4);
+        final int fadeDistance=dp(24);
         int a=blockedCard.getHeight(),b=siteCard.getHeight(),total=protectionBody.getHeight();
         int[] target=protectionTargets();
         if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||a<=0||b<=0){
             finishDisclosureAngles();
             finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
-            finishProtectionActions(false);applyProtectionFocus(dimEndA,dimEndB);
+            finishProtectionActions();applyProtectionFocus(dimEndA,dimEndB);
             layoutProtectionLayers();return;
         }
         for(View details:new View[]{blockedDetails,siteDetails}){
@@ -2338,13 +2326,16 @@ public class MainActivity extends Activity {
         animator.addUpdateListener(v->{
             if(blockedFoldAnimator!=v||blockedCard==null||siteCard==null)return;
             float p=(Float)v.getAnimatedValue();
-            setProtectionHeights(BrowserChromePolicy.foldHeight(a,target[0],p),
-                BrowserChromePolicy.foldHeight(b,target[1],p),BrowserChromePolicy.foldHeight(total,target[2],p));
+            int heightA=BrowserChromePolicy.foldHeight(a,target[0],p);
+            int heightB=BrowserChromePolicy.foldHeight(b,target[1],p);
+            setProtectionHeights(heightA,heightB,BrowserChromePolicy.foldHeight(total,target[2],p));
             blockedDetails.setAlpha(alphaA+(endA-alphaA)*p);siteDetails.setAlpha(alphaB+(endB-alphaB)*p);
             setDisclosureAngle(blockedDisclosure,BrowserChromePolicy.disclosureRotation(angleA,blockedLogExpanded,p));
             setDisclosureAngle(siteDisclosure,BrowserChromePolicy.disclosureRotation(angleB,siteLogExpanded,p));
-            if(!blockedLogExpanded)setProtectionActionAlpha(blockedFooterAction,BrowserChromePolicy.protectionClosingActionAlpha(actionStartA,p));
-            if(!siteLogExpanded)setProtectionActionAlpha(siteFooterAction,BrowserChromePolicy.protectionClosingActionAlpha(actionStartB,p));
+            setProtectionActionAlpha(blockedFooterAction,
+                BrowserChromePolicy.protectionActionAlpha(actionStartA,blockedLogExpanded,p,heightA,safeA,fadeDistance));
+            setProtectionActionAlpha(siteFooterAction,
+                BrowserChromePolicy.protectionActionAlpha(actionStartB,siteLogExpanded,p,heightB,safeB,fadeDistance));
             applyProtectionFocus(dimStartA+(dimEndA-dimStartA)*p,dimStartB+(dimEndB-dimStartB)*p);
         });
         animator.addListener(new AnimatorListenerAdapter(){
@@ -2353,7 +2344,7 @@ public class MainActivity extends Activity {
                 blockedFoldAnimator=null;finishDisclosureAngles();
                 finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
                 layoutProtectionLayers();
-                finishProtectionActions(true);applyProtectionFocus(dimEndA,dimEndB);
+                finishProtectionActions();applyProtectionFocus(dimEndA,dimEndB);
             }
         });
         animator.start();
@@ -2422,7 +2413,7 @@ public class MainActivity extends Activity {
         }
     }
     private void releaseProtection(){
-        cancelBlockedFold();cancelProtectionActionFades();applyProtectionFocus(0f,0f);closeGrantedOverlay(false);
+        cancelBlockedFold();applyProtectionFocus(0f,0f);closeGrantedOverlay(false);
         protectionOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
         internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;
         protectionList=null;protectionHome=null;protectionBody=null;protectionSettings=null;
