@@ -1,16 +1,29 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M22,0 H86 Q108,0 108,22 V86 Q108,108 86,108 H22 Q0,108 0,86 V22 Q0,0 22,0 Z">
+    <!-- Original Browsa mark: graphite glass and two overlapping folded panes. -->
+    <path android:pathData="M25,0 H83 Q108,0 108,25 V83 Q108,108 83,108 H25 Q0,108 0,83 V25 Q0,0 25,0 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:startX="5" android:startY="0" android:endX="103" android:endY="108"
-                android:startColor="#F1FAFF" android:centerColor="#A9D4FA" android:endColor="#5598DC" android:type="linear"/>
+            <gradient android:startX="9" android:startY="0" android:endX="96" android:endY="108"
+                android:startColor="#FF697580" android:centerColor="#FF2E3843" android:endColor="#FF151D26" android:type="linear"/>
         </aapt:attr>
     </path>
-    <path android:pathData="M23,4 H85 Q104,4 104,23 V85 Q104,104 85,104 H23 Q4,104 4,85 V23 Q4,4 23,4 Z"
-        android:fillColor="#00000000" android:strokeColor="#D9FFFFFF" android:strokeWidth="1.5"/>
-    <path android:pathData="M32,24 H56 C71,24 79,33 79,43 C79,50 75,55 69,58 C79,61 84,67 84,76 C84,88 74,94 58,94 H32 Z M45,36 V52 H55 C62,52 66,49 66,44 C66,39 62,36 55,36 Z M45,64 V82 H57 C66,82 71,79 71,73 C71,67 66,64 57,64 Z"
-        android:fillType="evenOdd" android:fillColor="#143F71"/>
-    <path android:pathData="M16,21 Q19,11 31,10 H78" android:fillColor="#00000000"
-        android:strokeColor="#F9FFFFFF" android:strokeWidth="3" android:strokeLineCap="round"/>
+    <path android:pathData="M25,1.5 H83 Q106.5,1.5 106.5,25 V83 Q106.5,106.5 83,106.5 H25 Q1.5,106.5 1.5,83 V25 Q1.5,1.5 25,1.5 Z"
+        android:fillColor="#00000000" android:strokeColor="#55DBECF6" android:strokeWidth="1"/>
+    <path android:pathData="M30,27 Q30,23 34,21 L45,15 Q49,13 51,16 Q53,18 53,22 V83 L34,72 Q30,69 30,65 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="28" android:startY="18" android:endX="58" android:endY="83"
+                android:startColor="#FFF7FCFF" android:centerColor="#FFD0E2EA" android:endColor="#FF7396A8" android:type="linear"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M30,56 L51,44 Q56,41 63,41 C80,41 91,53 91,67 C91,83 79,94 63,94 Q57,94 52,91 L34,79 Q30,77 30,71 Z M53,61 V72 Q56,76 63,76 C69,76 73,72 73,67 C73,61 69,58 63,58 Q57,58 53,61 Z"
+        android:fillType="evenOdd">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="30" android:startY="44" android:endX="91" android:endY="94"
+                android:startColor="#EED7FBFF" android:centerColor="#D377DBF5" android:endColor="#FF459FCA" android:type="linear"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M30,56 L51,44 V61 L30,73 Z" android:fillColor="#55EFFCFF"/>
+    <path android:pathData="M53,43 Q58,41 63,41 C80,41 91,53 91,67" android:fillColor="#00000000"
+        android:strokeColor="#66FFFFFF" android:strokeWidth="1.1" android:strokeLineCap="round"/>
 </vector>
