@@ -395,3 +395,11 @@ werden lokal gespeichert und nach einem Neustart wiederhergestellt. Der aktive
 Tab lädt sofort, Hintergrundtabs erst bei Auswahl. Geschlossene Tabs werden
 aus der gespeicherten Sitzung entfernt. WebView-Verlauf, Seitenzustand und
 Vorschaubilder bleiben flüchtig; Seiten werden beim Wiederherstellen neu geladen.
+
+### 1.9.7: Korrigierte Tab-Übersicht
+
+Das X zum Schließen der Übersicht behält seine Position oben rechts.
+Überschrift, Tab-Zähler und Kartenraster liegen weiter unten. Der Seitentitel
+und das kleine X jeder Tab-Karte liegen auf derselben Zeile. Die Tab-Karte
+einschließlich Titel und Vorschau wird auf 80 % ihrer bisherigen Deckkraft
+gesetzt; die Schließen-Kapsel bleibt davon unabhängig.

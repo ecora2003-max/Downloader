@@ -8,6 +8,13 @@ final class BrowserChromePolicyCheck {
         check(!BrowserChromePolicy.showStatusGradient(false,true,true,false));
         check(!BrowserChromePolicy.showStatusGradient(false,false,false,false));
         check(!BrowserChromePolicy.showStatusGradient(false,false,true,true));
+        check(BrowserChromePolicy.TAB_CARD_OPACITY==.80f);
+        check(BrowserChromePolicy.tabOverviewHeadingGapDp(890)==32);
+        check(BrowserChromePolicy.tabOverviewHeadingGapDp(250)==12);
+        check(BrowserChromePolicy.tabOverviewHeadingGapDp(1200)==36);
+        check(BrowserChromePolicy.tabCardTopRowHeight(44,24)==44);
+        check(BrowserChromePolicy.tabCardTopRowHeight(44,56)==56);
+        check(BrowserChromePolicy.tabCardHeight(180,16,2+8+BrowserChromePolicy.tabCardTopRowHeight(44,24)+5,280)==275);
         check(BrowserChromePolicy.tabCardHeight(180,16,83,280)==299);
         check(BrowserChromePolicy.tabCardHeight(320,16,83,280)==363);
         check(BrowserChromePolicy.tabCardHeight(90,16,83,280)==181);

@@ -614,6 +614,7 @@ public class MainActivity extends Activity {
     private FrameLayout appRoot, content, fullscreen, webContainer;
     private LinearLayout floatingTools, tabOverview, tabGrid;
     private TextView tabOverviewCount;
+    private View tabHeadingGap;
     private ProgressBar reloadIndicator;
     private BrowserTab slideOrigin, slideTarget;
     private ValueAnimator tabSlideAnimator;
@@ -1094,13 +1095,17 @@ public class MainActivity extends Activity {
         TextView heading=text("Tabs",23,TEXT,false);header.addView(heading,new LinearLayout.LayoutParams(-2,-2));
         tabOverviewCount=text("",13,MUTED,false);tabOverviewCount.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams countParams=new LinearLayout.LayoutParams(dp(36),dp(30));countParams.leftMargin=dp(9);header.addView(tabOverviewCount,countParams);
-        header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         Button add=iconButton("plus","Neuer Tab",30);add.setBackground(glass(glassTint(155),32,true,false));add.setElevation(dp(2));add.setOnClickListener(v->{if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
             android.graphics.PointF from=BrowserChromeMotion.origin(v);hideTabOverview();openTab(null);chromeMotion.reveal(browserPanel,from,animateChrome());});
         Button close=iconButton("close","Tab-Übersicht schließen",23);close.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(120),20,true,false),dp(3),dp(4),dp(3),dp(4)));close.setOnClickListener(v->hideTabOverview());
-        header.addView(close,new LinearLayout.LayoutParams(dp(46),dp(48)));
-        tabOverview.addView(header);
-        View tabSpacing=new View(this);tabOverview.addView(tabSpacing,new LinearLayout.LayoutParams(-1,dp(22)));
+        // The overview close control stays exactly at its original top-right anchor.
+        LinearLayout dismissRow=horizontal();dismissRow.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        dismissRow.addView(close,new LinearLayout.LayoutParams(dp(46),dp(48)));
+        tabOverview.addView(dismissRow,new LinearLayout.LayoutParams(-1,dp(48)));
+        tabHeadingGap=new View(this);
+        tabOverview.addView(tabHeadingGap,new LinearLayout.LayoutParams(-1,dp(BrowserChromePolicy.tabOverviewHeadingGapDp(getResources().getConfiguration().screenHeightDp))));
+        tabOverview.addView(header,new LinearLayout.LayoutParams(-1,dp(40)));
+        View tabSpacing=new View(this);tabOverview.addView(tabSpacing,new LinearLayout.LayoutParams(-1,dp(12)));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         tabGrid=vertical();scroll.addView(tabGrid,new ScrollView.LayoutParams(-1,-2));tabOverview.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tabActions=horizontal();tabActions.setGravity(Gravity.CENTER);
@@ -1145,13 +1150,24 @@ public class MainActivity extends Activity {
     }
     private View tabCard(BrowserTab tab){
         boolean selected=tab==activeTab;
-        LinearLayout card=vertical();
+        FrameLayout card=new FrameLayout(this);
+        card.setElevation(dp(selected?2:1));
+        card.setOutlineProvider(new ViewOutlineProvider(){
+            @Override public void getOutline(View view,android.graphics.Outline outline){
+                outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(23));outline.setAlpha(.28f);
+            }
+        });
+        // An independent material/content layer dims the complete tab, but not its X.
+        LinearLayout cardBody=vertical();
         int cardColor=dark?LiquidPalette.mix(CARD,Color.WHITE,.085f):LiquidPalette.mix(CARD,Color.WHITE,.50f);
-        card.setBackground(glass(LiquidPalette.withAlpha(cardColor,205),23,true,selected));
-        card.setPadding(dp(8),dp(2),dp(8),dp(8));
-        card.setClipToOutline(true);card.setElevation(dp(selected?2:1));
-        // Close has its own top row. Below it the title is a normal horizontal label,
-        // separate from the screenshot, so page content cannot compete with the title.
+        cardBody.setBackground(glass(LiquidPalette.withAlpha(cardColor,205),23,true,selected));
+        cardBody.setPadding(dp(8),dp(2),dp(8),dp(8));
+        cardBody.setClipToOutline(true);
+        cardBody.setAlpha(BrowserChromePolicy.TAB_CARD_OPACITY);
+        card.addView(cardBody,new FrameLayout.LayoutParams(-1,-1));
+        int topRow=BrowserChromePolicy.tabCardTopRowHeight(dp(44),tabTitleRowHeight());
+        // The close bubble is a sibling of the faded layer, aligned to the title.
+        // Its 44dp target and established glass material remain unchanged.
         Button close=iconButton("close","Tab schließen: "+tabTitle(tab),17);
         close.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(152),16,true,false),dp(6)));
         close.setOnClickListener(v->{
@@ -1160,13 +1176,11 @@ public class MainActivity extends Activity {
             card.animate().alpha(0f).setDuration(100).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             handler.postDelayed(()->{if(!closed&&!tab.closed&&tabs.contains(tab))closeTab(tab);},100);
         });
-        LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(dp(44),dp(44));
-        closeParams.gravity=Gravity.RIGHT;card.addView(close,closeParams);
         TextView title=text(tabTitle(tab),14,TEXT,false);
         title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setIncludeFontPadding(false);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        title.setPadding(dp(4),0,dp(3),0);title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(title,new LinearLayout.LayoutParams(-1,tabTitleRowHeight()));
+        title.setPadding(dp(4),0,dp(44)+dp(3),0);title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cardBody.addView(title,new LinearLayout.LayoutParams(-1,topRow));
         // Separate inset preview tile, with its own rounded outline and clipping.
         int pageColor=tab.pageBackground!=0?tab.pageBackground:(pageDark?0xff202124:Color.WHITE);
         FrameLayout preview=new FrameLayout(this);
@@ -1181,8 +1195,11 @@ public class MainActivity extends Activity {
         }
         preview.addView(picture,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.topMargin=dp(5);
-        card.addView(preview,previewParams);
-        if(selected)card.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),23));
+        cardBody.addView(preview,previewParams);
+        if(selected)cardBody.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),23));
+        FrameLayout.LayoutParams closeParams=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT);
+        closeParams.topMargin=dp(2)+(topRow-dp(44))/2;closeParams.rightMargin=dp(8);
+        card.addView(close,closeParams);
         card.setContentDescription(tabTitle(tab)+(selected?", aktiver Tab":""));card.setOnClickListener(v->{hideTabOverview();selectTab(tab);});
         BrowserChromeMotion.press(card);
         return card;
@@ -1192,11 +1209,14 @@ public class MainActivity extends Activity {
         tabCountButton.setContentDescription(tabs.size()+" offene Tabs, Tab-Übersicht");
         if(!overviewVisible())return;
         tabOverviewCount.setText(String.valueOf(tabs.size()));tabOverviewCount.setContentDescription(tabs.size()+" offene Tabs");
+        int headingGap=dp(BrowserChromePolicy.tabOverviewHeadingGapDp(getResources().getConfiguration().screenHeightDp));
+        ViewGroup.LayoutParams gapParams=tabHeadingGap.getLayoutParams();
+        if(gapParams.height!=headingGap){gapParams.height=headingGap;tabHeadingGap.setLayoutParams(gapParams);}
         tabGrid.removeAllViews();
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
         int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
         int tileWidth=Math.max(dp(90),(rootWidth-safeLeft-safeRight-dp(28))/columns-dp(8));
-        int tileHeight=BrowserChromePolicy.tabCardHeight(tileWidth,dp(8)*2,dp(2)+dp(8)+dp(44)+tabTitleRowHeight()+dp(5),dp(280));
+        int tileHeight=BrowserChromePolicy.tabCardHeight(tileWidth,dp(8)*2,dp(2)+dp(8)+BrowserChromePolicy.tabCardTopRowHeight(dp(44),tabTitleRowHeight())+dp(5),dp(280));
         for(int n=0;n<tabs.size();n+=columns){
             LinearLayout row=horizontal();row.setPadding(0,0,0,dp(10));
             for(int i=0;i<columns;i++){
