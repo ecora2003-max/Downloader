@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
     private int safeLeft,safeTop,safeRight,safeBottom,keyboardBottom;
     private android.graphics.Rect topCameraCutout;
     private View statusCameraGap;
+    private int statusVisualBottomInset;
     private Button collapsedChrome;
     private boolean chromeCollapsed;
     private Boolean lastImmersive;
@@ -550,6 +551,15 @@ public class MainActivity extends Activity {
             p.width=outerWidth;p.height=height;p.gravity=Gravity.TOP|Gravity.LEFT;
             p.setMargins(left,top,0,0);floatingStatus.setLayoutParams(p);
         }
+        // Keep exactly the existing icon alignment and lower touch targets, but end the
+        // visible glass at the symmetric capsule around the camera and its counters.
+        if(statusVisualBottomInset!=padBottom){
+            statusVisualBottomInset=padBottom;
+            floatingStatus.setBackground(new android.graphics.drawable.InsetDrawable(statusGlass,0,0,0,padBottom));
+            floatingStatus.setPadding(0,0,0,0);
+            statusGlass.setBackdrop(null);
+            for(Button button:new Button[]{blockedLabel,mediaCounter})setStatusRipple(button,padBottom);
+        }
         for(Button button:new Button[]{blockedLabel,mediaCounter}){
             LinearLayout.LayoutParams bp=(LinearLayout.LayoutParams)button.getLayoutParams();
             if(bp.width!=side){bp.width=side;button.setLayoutParams(bp);}
@@ -561,16 +571,20 @@ public class MainActivity extends Activity {
     }
     private Button statusButton(){
         Button b=button("0",false);b.setTextSize(11);b.setSingleLine(true);
-        b.setMinimumWidth(dp(46));b.setPadding(dp(7),0,dp(7),0);
-        b.setBackground(new android.graphics.drawable.RippleDrawable(
-            ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),null,shape(Color.WHITE,0,17)));
-        return b;
+        b.setMinimumWidth(dp(46));setStatusRipple(b,0);return b;
+    }
+    private void setStatusRipple(Button b,int bottomInset){
+        android.graphics.drawable.RippleDrawable ripple=new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),null,shape(Color.WHITE,0,17));
+        b.setBackground(new android.graphics.drawable.InsetDrawable(ripple,0,0,0,bottomInset));
+        b.setPadding(dp(7),0,dp(7),bottomInset);
     }
     private void buildFloatingTools(){
         // The browser's two small status shortcuts do not reserve any document height.
         floatingStatus=horizontal();floatingStatus.setGravity(Gravity.CENTER);floatingStatus.setElevation(dp(2));
         statusGlass=glass(LiquidPalette.materialTint(CARD,CARD,BG,dark,false),18,true,false);
-        floatingStatus.setBackground(statusGlass);
+        floatingStatus.setBackground(new android.graphics.drawable.InsetDrawable(statusGlass,0,0,0,0));
+        floatingStatus.setPadding(0,0,0,0);
         FrameLayout.LayoutParams status=new FrameLayout.LayoutParams(-2,dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         status.setMargins(dp(8),dp(6),dp(8),0);content.addView(floatingStatus,status);
         blockedLabel=statusButton();
@@ -704,14 +718,15 @@ public class MainActivity extends Activity {
         // Three bottom tiles share the captured toolbar sample, not each other's material.
         if(target==topToolbar){
             sampleToolbarBackdrop();
-            if(statusGlass!=null)statusGlass.setBackdrop(captureBackdrop(floatingStatus));
+            if(statusGlass!=null)statusGlass.setBackdrop(captureBackdrop(floatingStatus,statusVisualBottomInset));
             return;
         }
         if(glass!=null)glass.setBackdrop(captureBackdrop(target));
     }
-    private android.graphics.Bitmap captureBackdrop(View target){
+    private android.graphics.Bitmap captureBackdrop(View target){return captureBackdrop(target,0);}
+    private android.graphics.Bitmap captureBackdrop(View target,int bottomInset){
         if(target==null||!target.isShown()||web==null||!web.isShown())return null;
-        int w=target.getWidth(),h=target.getHeight();if(w<2||h<2||web.getWidth()==0)return null;
+        int w=target.getWidth(),h=target.getHeight()-bottomInset;if(w<2||h<2||web.getWidth()==0)return null;
         int[] from=new int[2],to=new int[2];web.getLocationInWindow(from);target.getLocationInWindow(to);
         try{
             // Only the small rectangle behind the actual control is sampled after settling.
