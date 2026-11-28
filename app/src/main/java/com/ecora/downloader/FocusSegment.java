@@ -27,7 +27,7 @@ final class FocusSegment extends LinearLayout {
         if(!animated||!ValueAnimator.areAnimatorsEnabled()||Math.abs(from-index)<.001f){
             position=index;invalidate();return;
         }
-        animator=ValueAnimator.ofFloat(0,1);animator.setDuration(285);animator.setInterpolator(new LinearInterpolator());
+        animator=ValueAnimator.ofFloat(0,1);animator.setDuration(245);animator.setInterpolator(new LinearInterpolator());
         animator.addUpdateListener(a->{
             FocusMotion.Frame f=FocusMotion.frame(from,index,(Float)a.getAnimatedValue());
             position=f.position;scaleX=f.scaleX;scaleY=f.scaleY;contact=f.contact;invalidate();
