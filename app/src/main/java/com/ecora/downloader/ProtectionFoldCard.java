@@ -6,10 +6,10 @@ import android.view.ViewGroup;
 
 /** A fixed heading and a bottom-right action row, with a clipped content area in between. */
 final class ProtectionFoldCard extends ViewGroup {
-    private final int gap;
+    private final int gap,chevronWidth;
     private View heading,details,actions;
-    ProtectionFoldCard(Context context,int gap){
-        super(context);this.gap=gap;
+    ProtectionFoldCard(Context context,int gap,int chevronWidth){
+        super(context);this.gap=gap;this.chevronWidth=chevronWidth;
         setClipChildren(true);setClipToPadding(true);
     }
     void setSections(View heading,View details,View actions){
@@ -26,9 +26,10 @@ final class ProtectionFoldCard extends ViewGroup {
         int w=Math.max(0,width-getPaddingLeft()-getPaddingRight());
         int h=Math.max(0,height-getPaddingTop()-getPaddingBottom());
         int freeHeight=MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED);
-        actions.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.AT_MOST),freeHeight);
-        // Keep the title's width stable at both ends and throughout the animation.
-        heading.measure(exact(w-actions.getMeasuredWidth()-gap),freeHeight);
+        actions.measure(exact(w),freeHeight);
+        // The additional footer action is hidden when folded. Reserve only the
+        // chevron's width so the title never reflows when the action fades in.
+        heading.measure(exact(w-chevronWidth-gap),freeHeight);
         if(details.getVisibility()!=GONE){
             int detailHeight=BrowserChromePolicy.disclosureDetailsHeight(h,heading.getMeasuredHeight(),actions.getMeasuredHeight(),gap);
             details.measure(exact(w),exact(detailHeight));

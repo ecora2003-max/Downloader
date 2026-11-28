@@ -120,6 +120,21 @@ final class BrowserChromePolicyCheck {
         check(cards[0]==220&&cards[1]==140&&cards[2]==620);
         cards=BrowserChromePolicy.protectionCardHeights(340,260,56,56,164,84,false,false);
         check(cards[0]==56&&cards[1]==56&&cards[2]==372);
+        check(BrowserChromePolicy.toggleProtectionDisclosure(-1,0)==0);
+        check(BrowserChromePolicy.toggleProtectionDisclosure(0,1)==1);
+        check(BrowserChromePolicy.toggleProtectionDisclosure(1,0)==0);
+        check(BrowserChromePolicy.toggleProtectionDisclosure(0,0)==-1);
+        check(BrowserChromePolicy.toggleProtectionDisclosure(1,1)==-1);
+        check(BrowserChromePolicy.protectionInactiveAlpha(0f)==1f);
+        check(Math.abs(BrowserChromePolicy.protectionInactiveAlpha(1f)-.76f)<.001f);
+        check(BrowserChromePolicy.protectionInactiveAlpha(.5f)>BrowserChromePolicy.protectionInactiveAlpha(1f));
+        check(BrowserChromePolicy.protectionBlurStep(0f)==0);
+        check(BrowserChromePolicy.protectionBlurStep(1f)>0);
+        check(BrowserChromePolicy.protectionBlurStep(1f)<BrowserChromePolicy.browserBlurStep(1f));
+        check(BrowserChromePolicy.protectionClosingActionAlpha(1f,0f)==1f);
+        check(BrowserChromePolicy.protectionClosingActionAlpha(1f,.2f)==.5f);
+        check(BrowserChromePolicy.protectionClosingActionAlpha(1f,.4f)==0f);
+        check(BrowserChromePolicy.protectionClosingActionAlpha(.6f,1f)==0f);
         // Heading and bottom controls share one row when folded.
         check(BrowserChromePolicy.disclosureFooterTop(40,40)==0);
         check(BrowserChromePolicy.disclosureDetailsHeight(40,40,40,4)==0);

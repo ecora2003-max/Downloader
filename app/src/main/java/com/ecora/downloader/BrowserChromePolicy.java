@@ -60,6 +60,14 @@ final class BrowserChromePolicy {
         else if(bOpen)b+=free;
         return new int[]{a,b,Math.max(viewport,other+a+b)};
     }
+    static int toggleProtectionDisclosure(int current,int target){
+        return current==target?-1:target;
+    }
+    static float protectionInactiveAlpha(float progress){return 1f-.24f*unit(progress);}
+    static int protectionBlurStep(float progress){return browserBlurStep(.42f*unit(progress));}
+    static float protectionClosingActionAlpha(float start,float progress){
+        return start*(1f-unit(progress*2.5f));
+    }
     static int disclosureFooterTop(int contentHeight,int actionHeight){
         return Math.max(0,contentHeight-actionHeight);
     }

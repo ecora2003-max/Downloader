@@ -534,6 +534,10 @@ public class MainActivity extends Activity {
     private ProtectionFoldCard blockedCard,siteCard;
     private LinearLayout blockedHeader,blockedDetails,siteHeader,siteDetails;
     private Button blockedDisclosure,siteDisclosure,activateSiteButton;
+    private FrameLayout blockedFooterAction,siteFooterAction;
+    private Api31ViewBlur blockedFocusBlur,siteFocusBlur;
+    private float blockedFocusDim,siteFocusDim;
+    private boolean protectionFocusBlurUnavailable;
     private BaseAdapter siteAdapter;
     private boolean siteLogExpanded;
     private boolean blockedLogExpanded=true;
@@ -586,7 +590,6 @@ public class MainActivity extends Activity {
     private AlertDialog blocklistDialog;
     private Switch networkSwitch;
     private TextView navigationLogTitle;
-    private Button networkLogButton;
     private Button bookmarkButton;
     private final class BrowserTab {
         WebView view;
@@ -1713,7 +1716,7 @@ public class MainActivity extends Activity {
         if(blocked==null)return null;
         NETWORK.record(blocked);
         boolean main=req.isForMainFrame();
-        String body=main?"<!doctype html><html lang='de'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Netzwerkblocker</title><body style='background:#10161d;color:#ecf6fa;font:16px sans-serif;padding:24px'><h2>Durch Netzwerkblocker blockiert</h2><p>Freigaben findest du im Schutzcenter unter Netzwerkprotokoll.</p></body></html>":"";
+        String body=main?"<!doctype html><html lang='de'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Netzwerkblocker</title><body style='background:#10161d;color:#ecf6fa;font:16px sans-serif;padding:24px'><h2>Durch Netzwerkblocker blockiert</h2><p>Halte im Schutzcenter „Werbe- &amp; Trackingschutz“ gedrückt, um Freigaben zu verwalten.</p></body></html>":"";
         java.util.Map<String,String> headers=new java.util.HashMap<>();
         headers.put("Cache-Control","no-store");headers.put("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'");
         headers.put("X-Content-Type-Options","nosniff");
@@ -1726,11 +1729,6 @@ public class MainActivity extends Activity {
         refreshNetworkControls();
     }
     private void refreshNetworkControls(){
-        if(networkLogButton!=null){
-            String label="Netzwerkprotokoll • "+NETWORK.total();
-            if(!label.contentEquals(networkLogButton.getText()))networkLogButton.setText(label);
-            networkLogButton.setContentDescription(label+"; lange drücken für Blocklisten-Einstellungen");
-        }
         long when=BlocklistUpdater.updatedAt();
         String date=when>0?new SimpleDateFormat("dd.MM.yy HH:mm",Locale.GERMANY).format(new Date(when)):"App-Stand";
         boolean running=BlocklistUpdater.running(),failed=BlocklistUpdater.failed();
@@ -1908,7 +1906,7 @@ public class MainActivity extends Activity {
         protectionHome.setVerticalScrollBarEnabled(false);
         protectionHome.addView(body,new ScrollView.LayoutParams(-1,dp(420)));
         protectionPage.addView(protectionHome,new FrameLayout.LayoutParams(-1,-1));
-        blockedCard=new ProtectionFoldCard(this,dp(4));blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        blockedCard=new ProtectionFoldCard(this,dp(4),dp(38)+dp(3));blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         blockedCard.setBackground(glass(glassTint(92),24,true,false));
         blockedCard.setClipChildren(true);blockedCard.setClipToPadding(true);
         body.addView(blockedCard,new LinearLayout.LayoutParams(-1,dp(56)));
@@ -1918,9 +1916,11 @@ public class MainActivity extends Activity {
         Button clear=button("Leeren",false);clear.setTextSize(12);clear.setTextColor(MUTED);clear.setPadding(0,0,0,0);
         // Plain text action, no persistent glass background.
         clear.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(TEXT,30)),null,shape(Color.WHITE,0,16)));
-        clear.setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
+        clear.setOnClickListener(v->{if(!blockedLogExpanded||blockedFoldAnimator!=null||grantedOpen)return;tab.log.clear();refreshControls();refreshLog(tab);});
         LinearLayout logActions=horizontal();logActions.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);logActions.setMinimumHeight(dp(40));
-        logActions.addView(clear,new LinearLayout.LayoutParams(dp(52),dp(40)));
+        blockedFooterAction=new FrameLayout(this);
+        blockedFooterAction.addView(clear,new FrameLayout.LayoutParams(-1,-1));
+        logActions.addView(blockedFooterAction,new LinearLayout.LayoutParams(dp(52),dp(40)));
         blockedDisclosure=iconButton("down","Blockierte Seitenwechsel umschalten",19);
         blockedDisclosure.setBackground(glass(glassTint(90),18,true,false));
         blockedDisclosure.setOnClickListener(v->toggleBlockedLog());
@@ -2002,18 +2002,19 @@ public class MainActivity extends Activity {
         blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
         blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         buildWebsiteProtectionCard(body);
-        networkLogButton=button("Netzwerkprotokoll • "+NETWORK.total(),false);
-        networkLogButton.setTextColor(ACCENT);
-        networkLogButton.setContentDescription("Netzwerkprotokoll; lange drücken für Blocklisten-Einstellungen");
-        networkLogButton.setOnClickListener(v->{nativeDialogMode();showNetworkLog();});
-        networkLogButton.setOnLongClickListener(v->{nativeDialogMode();showBlocklistSettings();return true;});
-        LinearLayout.LayoutParams networkRow=new LinearLayout.LayoutParams(-1,dp(42));networkRow.topMargin=dp(6);body.addView(networkLogButton,networkRow);
         View divider=new View(this);divider.setBackgroundColor(BORDER);
         LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMargins(0,dp(12),0,dp(6));body.addView(divider,line);
         protectionSwitch=protectionToggle("Seitenschutz");
         internalSwitch=protectionToggle("Interne Seitenwechsel blockieren");
         overlaySwitch=protectionToggle("Adblocker (Ausblenden)");
         networkSwitch=protectionToggle("Werbe- & Trackingschutz");
+        networkSwitch.setOnLongClickListener(v->{
+            nativeDialogMode();
+            new AlertDialog.Builder(this).setTitle("Werbe- & Trackingschutz")
+                .setItems(new String[]{"Netzwerkprotokoll","Blocklisten"},(d,i)->{if(i==0)showNetworkLog();else showBlocklistSettings();})
+                .setNegativeButton("Schließen",null).show();
+            return true;
+        });
         for(Switch sw:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(sw,new LinearLayout.LayoutParams(-1,dp(45)));
         networkSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
@@ -2029,6 +2030,8 @@ public class MainActivity extends Activity {
             if(!enabled)tab.hiddenOverlays=0;refreshProtectionSwitches(tab);scanOverlays(tab);
         });
         refreshProtectionSwitches(tab);
+        finishProtectionActions(false);
+        applyProtectionFocus(siteLogExpanded?1f:0f,blockedLogExpanded?1f:0f);
         buildGrantedOverlay();
         layoutProtectionLayers();
         openNotchPopup(true,alreadyOpen);
@@ -2103,7 +2106,7 @@ public class MainActivity extends Activity {
         grantedOverlay.setVisibility(View.GONE);
     }
     private void buildWebsiteProtectionCard(LinearLayout body){
-        siteCard=new ProtectionFoldCard(this,dp(4));siteCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        siteCard=new ProtectionFoldCard(this,dp(4),dp(38)+dp(3));siteCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         siteCard.setBackground(glass(glassTint(92),24,true,false));
         siteCard.setClipChildren(true);siteCard.setClipToPadding(true);
         LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,dp(56));cardParams.topMargin=dp(6);
@@ -2171,11 +2174,13 @@ public class MainActivity extends Activity {
         activateSiteButton.setTextSize(13);activateSiteButton.setSingleLine(false);activateSiteButton.setMaxLines(2);
         activateSiteButton.setOnClickListener(v->{
             BrowserTab tab=loggedTab;
-            if(!protectionOpen||grantedOpen||tab==null||tab.closed||SiteExceptions.key(tab.page)==null)return;
+            if(!protectionOpen||grantedOpen||!siteLogExpanded||blockedFoldAnimator!=null||tab==null||tab.closed||SiteExceptions.key(tab.page)==null)return;
             if(websiteProtection.add(tab.page))saveWebsiteProtection();
         });
-        LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(-1,dp(44));activateParams.topMargin=dp(4);
-        siteDetails.addView(activateSiteButton,activateParams);
+        siteFooterAction=new FrameLayout(this);
+        siteFooterAction.addView(activateSiteButton,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(0,dp(36),1);
+        siteActions.addView(siteFooterAction,0,activateParams);
         updateSiteDisclosure();setDisclosureAngle(siteDisclosure,siteLogExpanded?180f:0f);
         finishCardDetails(siteDetails,siteLogExpanded);
     }
@@ -2206,13 +2211,13 @@ public class MainActivity extends Activity {
     private int protectionOtherHeight(){
         // The fixed rows below the cards retain their exact dimensions. Include
         // both the body padding and the gap between the two disclosure cards.
-        return dp(4)*2+dp(6)+dp(42)+dp(6)+dp(1)+dp(12)+dp(6)+4*dp(45);
+        return dp(4)*2+dp(6)+dp(1)+dp(12)+dp(6)+4*dp(45);
     }
     private int[] protectionTargets(){
         return BrowserChromePolicy.protectionCardHeights(protectionPage.getHeight(),protectionOtherHeight(),
             cardHeaderHeight(blockedCard,blockedHeader),cardHeaderHeight(siteCard,siteHeader),
             // Reserve an additional bottom action row and breathing room for each open list.
-            dp(40)+dp(72)+dp(40)+dp(4),dp(44)+dp(4)+dp(84)+dp(40)+dp(4),blockedLogExpanded,siteLogExpanded);
+            dp(40)+dp(72)+dp(40)+dp(4),dp(84)+dp(40)+dp(4),blockedLogExpanded,siteLogExpanded);
     }
     private void setProtectionHeights(int a,int b,int total){
         if(blockedCard==null||siteCard==null||protectionBody==null)return;
@@ -2227,6 +2232,48 @@ public class MainActivity extends Activity {
         details.setVisibility(expanded?View.VISIBLE:View.GONE);details.setAlpha(1f);
         details.setImportantForAccessibility(expanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
+    private void setProtectionActionAlpha(View action,float alpha){
+        if(action==null)return;
+        action.setAlpha(alpha);action.setVisibility(alpha>0f?View.VISIBLE:View.INVISIBLE);
+        action.setImportantForAccessibility(alpha>0f?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+    private void cancelProtectionActionFades(){
+        for(View action:new View[]{blockedFooterAction,siteFooterAction})if(action!=null)action.animate().cancel();
+    }
+    private void finishProtectionAction(View action,boolean expanded,boolean animate){
+        if(action==null)return;
+        action.animate().cancel();
+        if(!expanded||!animate){setProtectionActionAlpha(action,expanded?1f:0f);return;}
+        // The height animator has finished: only now reveal the action.
+        action.setAlpha(0f);action.setVisibility(View.VISIBLE);
+        action.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        action.animate().alpha(1f).setDuration(115)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+    private void finishProtectionActions(boolean animate){
+        finishProtectionAction(blockedFooterAction,blockedLogExpanded,animate);
+        finishProtectionAction(siteFooterAction,siteLogExpanded,animate);
+    }
+    private void applyProtectionFocus(float dimA,float dimB){
+        blockedFocusDim=dimA;siteFocusDim=dimB;
+        if(blockedCard==null||siteCard==null)return;
+        blockedCard.setAlpha(BrowserChromePolicy.protectionInactiveAlpha(dimA));
+        siteCard.setAlpha(BrowserChromePolicy.protectionInactiveAlpha(dimB));
+        if(Build.VERSION.SDK_INT<31||protectionFocusBlurUnavailable)return;
+        // Blur is very subtle and never changes clickability of the inactive card.
+        try{
+            int stepA=blockedCard.isHardwareAccelerated()?BrowserChromePolicy.protectionBlurStep(dimA):0;
+            int stepB=siteCard.isHardwareAccelerated()?BrowserChromePolicy.protectionBlurStep(dimB):0;
+            if(blockedFocusBlur==null)blockedFocusBlur=new Api31ViewBlur();
+            if(siteFocusBlur==null)siteFocusBlur=new Api31ViewBlur();
+            float density=getResources().getDisplayMetrics().density;
+            blockedFocusBlur.apply(blockedCard,stepA,density);
+            siteFocusBlur.apply(siteCard,stepB,density);
+        }catch(RuntimeException|LinkageError failure){
+            protectionFocusBlurUnavailable=true;
+            try{Api31ViewBlur.clear(blockedCard);Api31ViewBlur.clear(siteCard);}catch(RuntimeException|LinkageError ignored){}
+        }
+    }
     private void cancelBlockedFold(){
         if(blockedFoldAnimator!=null){
             ValueAnimator previous=blockedFoldAnimator;blockedFoldAnimator=null;previous.cancel();
@@ -2235,14 +2282,22 @@ public class MainActivity extends Activity {
     private void toggleBlockedLog(){toggleProtectionCard(true);}
     private void toggleProtectionCard(boolean blocked){
         if(!protectionOpen||grantedOpen||blockedCard==null||siteCard==null)return;
-        cancelBlockedFold();
-        if(blocked)blockedLogExpanded=!blockedLogExpanded;else siteLogExpanded=!siteLogExpanded;
+        cancelBlockedFold();cancelProtectionActionFades();
+        int current=blockedLogExpanded?0:siteLogExpanded?1:-1;
+        int selected=BrowserChromePolicy.toggleProtectionDisclosure(current,blocked?0:1);
+        blockedLogExpanded=selected==0;siteLogExpanded=selected==1;
         updateBlockedDisclosure();updateSiteDisclosure();
+        final float dimStartA=blockedFocusDim,dimStartB=siteFocusDim;
+        final float dimEndA=siteLogExpanded?1f:0f,dimEndB=blockedLogExpanded?1f:0f;
+        final float actionStartA=blockedFooterAction.getAlpha(),actionStartB=siteFooterAction.getAlpha();
+        if(blockedLogExpanded)setProtectionActionAlpha(blockedFooterAction,0f);
+        if(siteLogExpanded)setProtectionActionAlpha(siteFooterAction,0f);
         int a=blockedCard.getHeight(),b=siteCard.getHeight(),total=protectionBody.getHeight();
         int[] target=protectionTargets();
         if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||a<=0||b<=0){
             finishDisclosureAngles();
             finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
+            finishProtectionActions(false);applyProtectionFocus(dimEndA,dimEndB);
             layoutProtectionLayers();return;
         }
         for(View details:new View[]{blockedDetails,siteDetails}){
@@ -2262,6 +2317,9 @@ public class MainActivity extends Activity {
             blockedDetails.setAlpha(alphaA+(endA-alphaA)*p);siteDetails.setAlpha(alphaB+(endB-alphaB)*p);
             setDisclosureAngle(blockedDisclosure,BrowserChromePolicy.disclosureRotation(angleA,blockedLogExpanded,p));
             setDisclosureAngle(siteDisclosure,BrowserChromePolicy.disclosureRotation(angleB,siteLogExpanded,p));
+            if(!blockedLogExpanded)setProtectionActionAlpha(blockedFooterAction,BrowserChromePolicy.protectionClosingActionAlpha(actionStartA,p));
+            if(!siteLogExpanded)setProtectionActionAlpha(siteFooterAction,BrowserChromePolicy.protectionClosingActionAlpha(actionStartB,p));
+            applyProtectionFocus(dimStartA+(dimEndA-dimStartA)*p,dimStartB+(dimEndB-dimStartB)*p);
         });
         animator.addListener(new AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(Animator animation){
@@ -2269,6 +2327,7 @@ public class MainActivity extends Activity {
                 blockedFoldAnimator=null;finishDisclosureAngles();
                 finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
                 layoutProtectionLayers();
+                finishProtectionActions(true);applyProtectionFocus(dimEndA,dimEndB);
             }
         });
         animator.start();
@@ -2279,6 +2338,7 @@ public class MainActivity extends Activity {
         if(height<=0)return;
         if(blockedFoldAnimator==null){
             int[] target=protectionTargets();setProtectionHeights(target[0],target[1],target[2]);
+            applyProtectionFocus(siteLogExpanded?1f:0f,blockedLogExpanded?1f:0f);
         }
         if(grantedOverlay!=null){
             ViewGroup.LayoutParams modal=grantedOverlay.getLayoutParams();
@@ -2336,12 +2396,13 @@ public class MainActivity extends Activity {
         }
     }
     private void releaseProtection(){
-        cancelBlockedFold();closeGrantedOverlay(false);
+        cancelBlockedFold();cancelProtectionActionFades();applyProtectionFocus(0f,0f);closeGrantedOverlay(false);
         protectionOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
-        internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;networkLogButton=null;
+        internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;
         protectionList=null;protectionHome=null;protectionBody=null;
         blockedCard=null;blockedHeader=null;blockedDetails=null;blockedDisclosure=null;
         siteCard=null;siteHeader=null;siteDetails=null;siteDisclosure=null;siteAdapter=null;activateSiteButton=null;
+        blockedFooterAction=null;siteFooterAction=null;blockedFocusBlur=null;siteFocusBlur=null;
         grantedButton=null;grantedOverlay=null;grantedScrim=null;grantedList=null;grantedAdapter=null;grantedOrigin=null;grantedBlur=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }
