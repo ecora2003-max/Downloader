@@ -396,7 +396,14 @@ final class VrSession implements SensorEventListener {
         try{shell.dispatchTouchEvent(e);}finally{e.recycle();}
     }
     private void scroll(int direction){
-        if(popupBridge!=null&&popupBridge.scroll(direction))return;
+        // Dock clicks run inside shell.dispatchTouchEvent(ACTION_UP). A nested
+        // ACTION_DOWN there can lose its touch target when the outer event finishes.
+        // Run scroll commands on the next UI turn instead.
+        if(direction!=0)main.post(()->scrollNow(direction));
+    }
+    private void scrollNow(int direction){
+        if(!isReady())return;
+        if(popupBridge!=null&&popupBridge.scroll(direction)){resetDwell();return;}
         if(settings!=null){settings.smoothScrollBy(0,direction*dp(125));return;}
         if(host.vrScroll(direction)){resetDwell();return;}
         if(dragBusy||contentHost==null||contentHost.getHeight()<dp(60))return;
