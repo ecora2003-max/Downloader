@@ -361,3 +361,9 @@ Die aktive Karte, Unschärfe und Übergänge bleiben unverändert.
 Schrift, Schalter, inaktive Karte und Schließen-Symbol verwenden dieselbe
 relative Deckkraft (65 %) und dieselbe Übergangskurve wie die äußere
 Glasfläche. Die fokussierte Karte und Unschärfe bleiben unverändert.
+
+### 1.9.3: Fokus-Transparenz auf 60 %
+
+Die große Schutzcenter-Fläche und alle inaktiven Inhalte werden einheitlich
+auf 60 % ihrer ursprünglichen Deckkraft reduziert. Aktive Karte, Unschärfe
+und Animationen bleiben unverändert.
