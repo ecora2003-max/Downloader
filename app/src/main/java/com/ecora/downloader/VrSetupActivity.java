@@ -9,8 +9,6 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.Locale;
 
 /** Phone-first preflight; changes are applied immediately to the private VR preferences. */
@@ -50,6 +48,7 @@ public final class VrSetupActivity extends Activity {
         body.addView(text(profile==null?"Manuell · Standardoptik":profile.name+"\n"+String.format(Locale.GERMANY,"Linsenabstand %.1f mm · Sichtfeld %.0f°",profile.ipd*1000,profile.verticalFov()),16,ink));
         addButton("QR-Code scannen",()->startActivityForResult(new Intent(this,VrQrActivity.class),QR));
         addButton("Profil-Link / Code einfügen",this::pasteProfile);
+        addButton("Standard-Brillenprofil auswählen",()->new AlertDialog.Builder(this).setTitle("Nur für passende Brillen").setItems(new String[]{"Google Cardboard v1 (2014)","Google Cardboard v2 (2015)"},(d,w)->accept(w==0?VrProfile.V1:VrProfile.V2)).setNegativeButton("Abbrechen",null).show());
         if(profile!=null)addButton("Brillenprofil entfernen",()->{prefs.clearProfile();profile=null;config=new VrMath.Config(config.width,config.distance,config.x,config.y,.064f,0,78,config.dwell);prefs.save(config);render();});
         section("Leinwand");
         slider("Größe",14,48,Math.round(config.width*10),v->String.format(Locale.GERMANY,"%.1f m",v/10f),(c,v)->new VrMath.Config(v/10f,c.distance,c.x,c.y,c.ipd,c.warp,c.fov,c.dwell));
@@ -84,18 +83,37 @@ public final class VrSetupActivity extends Activity {
         EditText edit=new EditText(this);edit.setSingleLine(false);edit.setHint("https://google.com/cardboard/cfg?p=…");edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         new AlertDialog.Builder(this).setTitle("Cardboard-Profil").setView(edit).setNegativeButton("Abbrechen",null).setPositiveButton("Importieren",(d,w)->accept(edit.getText().toString())).show();
     }
+    private void copyCode(String value){
+        if(value==null)return;
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Brillen-QR-Code",value));
+        Toast.makeText(this,"Gelesener Code kopiert",Toast.LENGTH_SHORT).show();
+    }
     private void accept(String value){
-        String shortUrl=VrProfile.shortLink(value);
-        if(shortUrl!=null){new AlertDialog.Builder(this).setTitle("Google-Kurzlink").setMessage("Dieser ältere QR-Code enthält nur einen Kurzlink. Soll Browsa ausschließlich bei goo.gl die Umleitung zum Geräteprofil abfragen?").setNegativeButton("Abbrechen",null).setPositiveButton("Auflösen",(d,w)->resolve(shortUrl)).show();return;}
-        try{VrProfile parsed=VrProfile.parse(value);config=prefs.importProfile(parsed,config);profile=parsed;render();Toast.makeText(this,"Brillenprofil übernommen",Toast.LENGTH_SHORT).show();}
-        catch(IllegalArgumentException e){new AlertDialog.Builder(this).setTitle("Profil nicht erkannt").setMessage(e.getMessage()+". Verwende einen Cardboard-Gerätecode oder die manuelle Kalibrierung.").setPositiveButton("OK",null).show();}
+        try{VrProfile parsed=VrProfile.parse(value);config=prefs.importProfile(parsed,config);profile=parsed;render();Toast.makeText(this,"Brillenprofil übernommen",Toast.LENGTH_SHORT).show();return;}
+        catch(IllegalArgumentException ignored){}
+        java.net.URI link=VrProfileLink.candidate(value);
+        if(link!=null){
+            new AlertDialog.Builder(this).setTitle("Profil-Link erkannt")
+                .setMessage("Der QR-Code enthält eine URL von "+link.getHost()+" statt direkter Brillendaten. Browsa kann nach deiner Zustimmung bis zu fünf HTTPS-Weiterleitungen prüfen, ohne die Website zu öffnen.\n\n"+value)
+                .setNegativeButton("Abbrechen",null).setNeutralButton("Code kopieren",(d,w)->copyCode(value))
+                .setPositiveButton("Profil auflösen",(d,w)->resolve(value)).show();return;
+        }
+        showUnrecognized(value,"Der QR-Code wurde gelesen, enthält aber kein unterstütztes Cardboard-Profil. Ein Foto des QR-Codes oder der kopierte Inhalt hilft bei der Fehlersuche.");
+    }
+    private void showUnrecognized(String value,String message){
+        String shown=value==null?"":value.replaceAll("[\\p{Cntrl}\\p{Cf}]"," ");
+        if(shown.length()>1400)shown=shown.substring(0,1400)+"…";
+        new AlertDialog.Builder(this).setTitle("Profil nicht erkannt").setMessage(message+"\n\nGelesener Inhalt:\n"+shown)
+            .setNeutralButton("Code kopieren",(d,w)->copyCode(value)).setPositiveButton("OK",null).show();
     }
     private void resolve(String link){
-        Toast.makeText(this,"Google-Profil wird aufgelöst …",Toast.LENGTH_SHORT).show();
-        new Thread(()->{String result=null;HttpURLConnection conn=null;try{
-            conn=(HttpURLConnection)new URL(link).openConnection();conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(4500);conn.setReadTimeout(4500);conn.setRequestProperty("User-Agent","Browsa VR profile");int code=conn.getResponseCode();if(code>=300&&code<400){String location=conn.getHeaderField("Location");VrProfile.parse(location);result=location;}
-        }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
-        final String resolved=result;runOnUiThread(()->{if(destroyed||isFinishing())return;if(resolved!=null)accept(resolved);else new AlertDialog.Builder(this).setTitle("Kurzlink nicht verfügbar").setMessage("Google-Kurzlinks können abgelaufen sein. Verwende einen direkten Cardboard-Profilcode oder die manuelle Einrichtung.").setPositiveButton("OK",null).show();});},"vr-shortlink").start();
+        Toast.makeText(this,"Brillenprofil wird aufgelöst …",Toast.LENGTH_SHORT).show();
+        new Thread(()->{final String resolved=VrProfileLink.resolve(link);runOnUiThread(()->{
+            if(destroyed||isFinishing())return;
+            if(resolved!=null)accept(resolved);
+            else showUnrecognized(link,"Kein direktes Brillenprofil gefunden. Der Link ist möglicherweise abgelaufen oder verweist nur auf eine Herstellerseite. Verwende ein Standardprofil nur, wenn es zu deiner Brille passt, oder die manuelle Kalibrierung.");
+        });},"vr-profile-link").start();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==QR&&result==RESULT_OK&&data!=null)accept(data.getStringExtra("qr"));}
     @Override protected void onDestroy(){destroyed=true;super.onDestroy();}

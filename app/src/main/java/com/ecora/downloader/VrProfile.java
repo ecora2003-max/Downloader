@@ -28,22 +28,38 @@ final class VrProfile {
         }catch(Exception ignored){}
         return null;
     }
+    // Cardboard v1 reference parameters, Google Cardboard SDK (Apache-2.0), sdk/qrcode/cardboard_v1/cardboard_v1.cc.
+    static final String V1="CgxHb29nbGUsIEluYy4SDENhcmRib2FyZCB2MR0xCCw9JY_CdT0qEAAAIEIAACBCAAAgQgAAIEI1KVwPPToIwcrhPne-Hz5YAGAB";
+    // Cardboard v2 reference URI from the official XR plugin API.
+    static final String V2="CgZHb29nbGUSEkNhcmRib2FyZCBJL08gMjAxNR0rGBU9JQHegj0qEAAASEIAAEhCAABIQgAASEJYADUpXA89OggeZnc-Ej6aPlAAYAM";
+    private static String unescape(String value)throws Exception{return java.net.URLDecoder.decode(value.replace("+","%2B"),"UTF-8");}
+    static URI url(String input){
+        if(input==null||input.length()>8192)return null;
+        String s=input.trim();
+        if(!s.contains("://")&&s.matches("[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(/.*)?"))s="https://"+s;
+        try{URI u=new URI(s);if(u.getHost()==null||u.getUserInfo()!=null||u.getRawFragment()!=null&&u.getRawFragment().length()>4096||!("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme())))return null;return u;}catch(Exception e){return null;}
+    }
+    private static boolean googleHost(String host){return "google.com".equalsIgnoreCase(host)||"www.google.com".equalsIgnoreCase(host)||"vr.google.com".equalsIgnoreCase(host)||"arvr.google.com".equalsIgnoreCase(host);}
     static VrProfile parse(String input){
         if(input==null||input.length()>8192)throw new IllegalArgumentException("Ungültiger Brillencode");
         String payload=input.trim();
-        if(payload.contains("://")){
-            try{
-                URI u=new URI(payload);String host=u.getHost(),scheme=u.getScheme();
-                if(!("http".equalsIgnoreCase(scheme)||"https".equalsIgnoreCase(scheme))||u.getUserInfo()!=null||u.getPort()!=-1||host==null||
-                    !(host.equalsIgnoreCase("google.com")||host.equalsIgnoreCase("www.google.com")||host.equalsIgnoreCase("vr.google.com"))||
-                    !"/cardboard/cfg".equals(u.getPath()))throw new IllegalArgumentException();
-                String query=u.getRawQuery();payload=null;
-                if(query!=null)for(String part:query.split("&"))if(part.startsWith("p=")){if(payload!=null)throw new IllegalArgumentException();payload=part.substring(2);}
-            }catch(Exception ex){throw new IllegalArgumentException("Kein Cardboard-Profil");}
-        }
-        if(payload==null||!payload.matches("[A-Za-z0-9_-]{8,5464}={0,2}"))throw new IllegalArgumentException("Kein Cardboard-Profil");
+        URI u=url(payload);
+        if(u!=null){
+            String host=u.getHost(),path=u.getPath();
+            if(u.getPort()!=-1&&u.getPort()!=80&&u.getPort()!=443)throw new IllegalArgumentException("Kein Cardboard-Profil");
+            if((googleHost(host)||"g.co".equalsIgnoreCase(host))&&("/cardboard".equals(path)||"/cardboard/".equals(path))&&u.getRawQuery()==null)payload=V1;
+            else{
+                // Profile parameter is decoded locally even in manufacturer links. No URL is opened.
+                try {
+                    String query=u.getRawQuery();payload=null;
+                    if(query!=null)for(String part:query.split("&"))if(part.startsWith("p=")){if(payload!=null)throw new IllegalArgumentException();payload=unescape(part.substring(2));}
+                    if(payload==null&&u.getRawFragment()!=null&&u.getRawFragment().startsWith("p="))payload=unescape(u.getRawFragment().substring(2));
+                }catch(Exception ex){throw new IllegalArgumentException("Kein Cardboard-Profil");}
+            }
+        }else if(payload.startsWith("p=")){try{payload=unescape(payload.substring(2));}catch(Exception ex){throw new IllegalArgumentException("Kein Cardboard-Profil");}}
+        if(payload==null||!payload.matches("[A-Za-z0-9_+/-]{8,5464}={0,2}"))throw new IllegalArgumentException("Kein Cardboard-Profil");
         try{
-            byte[] data=Base64.getUrlDecoder().decode(payload);
+            byte[] data=Base64.getUrlDecoder().decode(payload.replace('+','-').replace('/','_'));
             if(data.length>4096)throw new IllegalArgumentException();
             ByteBuffer b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
             String vendor="",model="";float distance=0,ipd=0,tray=.035f;int alignment=0,button=1;

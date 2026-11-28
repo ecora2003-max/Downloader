@@ -28,9 +28,24 @@ final class VrProfileCheck {
         check(p.name.equals("Browsa test Viewer"),"name");check(Math.abs(p.ipd-.062f)<.0001f,"ipd");check(p.verticalFov()==90,"fov");check(p.coefficients.length==2,"coefficients");check(p.alignment==1&&p.button==3,"alignment/button");check(p.payload.equals(payload),"roundtrip");
         check(VrProfile.parse("http://vr.google.com/cardboard/cfg?p="+payload).name.equals(p.name),"legacy");
         check(VrProfile.parse(payload).name.equals(p.name),"direct payload");
-        bad("https://example.com/cardboard/cfg?p="+payload);bad("https://google.com.evil/cardboard/cfg?p="+payload);bad(url+"&p="+payload);bad("https://google.com@evil.test/cardboard/cfg?p="+payload);bad("https://google.com:888/cardboard/cfg?p="+payload);bad("https://google.com/wrong?p="+payload);bad("wert");bad(null);bad(profile(Float.NaN));bad(profile(.15f));bad(payload.substring(0,payload.length()-3));
+        check(VrProfile.parse("https://example.com/viewer?p="+payload).name.equals(p.name),"manufacturer data offline");check(VrProfile.parse("https://google.com.evil/cardboard/cfg?p="+payload).name.equals(p.name),"valid local data only, no host trust implied");bad(url+"&p="+payload);bad("https://google.com@evil.test/cardboard/cfg?p="+payload);bad("https://google.com:888/cardboard/cfg?p="+payload);bad("https://google.com/wrong?p=not-a-profile");bad("wert");bad(null);bad(profile(Float.NaN));bad(profile(.15f));bad(payload.substring(0,payload.length()-3));
         check("https://goo.gl/Abc123".equals(VrProfile.shortLink("http://goo.gl/Abc123")),"legacy short link");check(VrProfile.shortLink("https://goo.gl.evil/Abc123")==null,"host check");check(VrProfile.shortLink("https://goo.gl/Abc123?x=1")==null,"no query");
 
+        check(VrProfile.parse("http://g.co/cardboard").name.contains("Cardboard v1"),"official v1 QR");
+        check(VrProfile.parse("https://google.com/cardboard/").name.contains("Cardboard v1"),"old v1 alias");
+        check(VrProfile.parse(VrProfile.V2).name.contains("2015"),"official v2 profile");
+        check(VrProfile.parse("google.com/cardboard/cfg?p="+payload).name.equals(p.name),"missing URL scheme");
+        check(VrProfile.parse("https://maker.com/#p="+payload).name.equals(p.name),"local fragment");
+        check(VrProfile.parse("p="+payload.replace("-", "%2D").replace("_","%5F")).name.equals(p.name),"percent encoded data");
+        check(VrProfileLink.candidate("http://goo.gl/Abc123").toString().equals("https://goo.gl/Abc123"),"secure short link");
+        check(VrProfileLink.candidate("https://viewer.example.com/profile?ref=abc")!=null,"manufacturer redirect");
+        check(VrProfileLink.candidate("https://127.0.0.1/cardboard")==null,"no IP links");
+        check(VrProfileLink.candidate("https://host.local/viewer")==null,"no local links");
+        check(VrProfileLink.candidate("https://user:pass@goo.gl/Abc123")==null,"no credentials");
+        check(!VrProfileLink.publicAddress(java.net.InetAddress.getByName("192.168.1.1")),"no local network");
+        check(!VrProfileLink.publicAddress(java.net.InetAddress.getByName("100.64.0.1")),"no cgnat");
+        check(!VrProfileLink.publicAddress(java.net.InetAddress.getByName("fc00::1")),"no private IPv6");
+        check(VrProfileLink.publicAddress(java.net.InetAddress.getByName("8.8.8.8")),"public DNS");
         String[] fixture={
             "000000000000000000000000000000000000000000000000000000000",
             "000000000000000000000000000000000000000000000000000000000",

@@ -157,3 +157,19 @@ Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Int
 - Die Kamera wird ausschließlich im QR-Scanner verwendet; Browser-Webseiten
   erhalten weiterhin keine Kamerafreigabe. Lokale Videos werden weiterhin
   auf einer flachen Leinwand wiedergegeben.
+
+### 1.6.2: VR-Dialoge und schwebende Steuerung
+
+- Android-WebView-Auswahlfenster und app-eigene Dialoge werden unter Android 10+
+  in beiden Augen im VR-Canvas angezeigt. Die Originalwidgets bleiben aktiv,
+  Blick-Tipps, Listen-Scrollen und die VR-Tastatur werden darauf umgeleitet.
+  Gesicherte bzw. nicht darstellbare Fenster wechseln aus Sicherheitsgründen in 2D.
+- VR-Dock: dezenter Glas-Look, Luftspalt zur Leinwand, kein durchgehender
+  Hintergrund, Blick-Hervorhebung. Transparenz gilt nur für den Dockbereich,
+  nicht für die Videofläche.
+- Geräteprofil: offizielle Cardboard-v1/v2-Vorgaben, direkte Geräteparameter
+  auch in Herstellerlinks, lesbare Fehlerdiagnose mit Kopierfunktion.
+  Nur nach expliziter Bestätigung werden bis zu fünf HTTPS-Weiterleitungen
+  geprüft; es wird keine Website geöffnet und kein Antwortinhalt installiert.
+- Neue Tabs öffnen https://www.google.com/. Die Browser-UI enthält außerdem
+  die freischwebenden Systemindikatoren und kurzen Übergangsanimationen.
