@@ -28,6 +28,7 @@ final class UiIcon extends Drawable {
         switch(name) {
             case "back":path(canvas,14,5,7,12,14,19);path(canvas,7,12,21,12);break;
             case "forward":path(canvas,10,5,17,12,10,19);path(canvas,3,12,17,12);break;
+            case "vr":canvas.drawRoundRect(2.5f,7,21.5f,18,3,3,p);canvas.drawCircle(7.5f,12.5f,2,p);canvas.drawCircle(16.5f,12.5f,2,p);path(canvas,10,17,12,14.5f,14,17);break;
             case "tabs":canvas.drawRoundRect(5,7,16,21,2,2,p);path(canvas,9,4,19,4,19,17);break;
             case "more":for(int y=5;y<=19;y+=7)canvas.drawCircle(12,y,1.2f,p);break;
             case "down":path(canvas,5,9,12,16,19,9);break;

@@ -1,0 +1,452 @@
+package com.ecora.downloader;
+
+import android.app.Activity;
+import android.app.Presentation;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.graphics.SurfaceTexture;
+import android.graphics.drawable.ColorDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.AudioManager;
+import android.opengl.GLES11Ext;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.opengl.Matrix;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * One private app-owned virtual display, streamed to an external GLES texture and drawn once
+ * per eye. No screen recording, MediaProjection, second browser, or network service.
+ */
+final class VrSession implements SensorEventListener {
+    static final int WIDTH=1440,HEIGHT=900;
+    interface Host {
+        void vrReady();
+        void vrExit(String message);
+        void vrBack();
+        void vrPrepareKeyboard();
+        void vrType(String key);
+    }
+    private final Activity activity;
+    private final View appRoot;
+    private final Host host;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final SensorManager sensors;
+    private final Sensor rotationSensor;
+    private final SharedPreferences preferences;
+    private final int oldOrientation;
+    private final boolean oldKeepAwake;
+    private VrSurface glView;
+    private Renderer renderer;
+    private VirtualDisplay virtualDisplay;
+    private Presentation presentation;
+    private LinearLayout shell,keyboard,controls;
+    private FrameLayout contentHost;
+    private ScrollView settings;
+    private TextView dwellButton,notice;
+    private final int densityDpi;
+    private final LinkedHashMap<String,TextView> values=new LinkedHashMap<>();
+    private final java.util.ArrayList<Button> letterKeys=new java.util.ArrayList<>();
+    private boolean shifted,stopped,ready,dragBusy;
+    private long pressAt=0,lastClick=0,stableSince=0;
+    private boolean dwellLatched;
+    private VrMath.Hit stableHit,hit;
+    private float[] reference,latest;
+    private int lastRotation=-1;
+    private volatile float[] pose=VrMath.IDENTITY.clone();
+    private volatile VrMath.Config config;
+    private volatile VrMath.Hit gaze;
+    private volatile float dwellProgress;
+    private final Runnable startupTimeout=()->fail("VR-Anzeige konnte nicht gestartet werden.");
+    private boolean firstFrame;
+    VrSession(Activity activity,View appRoot,Host host){
+        this.activity=activity;this.appRoot=appRoot;this.host=host;
+        sensors=(SensorManager)activity.getSystemService(Context.SENSOR_SERVICE);
+        Sensor game=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+        rotationSensor=game!=null?game:sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        preferences=activity.getSharedPreferences("browsa_vr",Context.MODE_PRIVATE);
+        VrMath.Config d=VrMath.Config.defaults();
+        config=new VrMath.Config(preferences.getFloat("width",d.width),preferences.getFloat("distance",d.distance),
+            preferences.getFloat("x",d.x),preferences.getFloat("y",d.y),preferences.getFloat("ipd",d.ipd),
+            preferences.getFloat("warp",d.warp),preferences.getFloat("fov",d.fov),preferences.getBoolean("dwell",false));
+        densityDpi=Math.min(360,activity.getResources().getDisplayMetrics().densityDpi);
+        oldOrientation=activity.getRequestedOrientation();
+        oldKeepAwake=(activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)!=0;
+    }
+    boolean supported(){
+        android.app.ActivityManager a=(android.app.ActivityManager)activity.getSystemService(Context.ACTIVITY_SERVICE);
+        return rotationSensor!=null&&a!=null&&a.getDeviceConfigurationInfo().reqGlEsVersion>=0x20000;
+    }
+    boolean isReady(){return ready&&!stopped;}
+    void start(){
+        if(!supported()){fail("Kein Rotationssensor für VR verfügbar.");return;}
+        try{
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            glView=new VrSurface(activity);renderer=new Renderer();
+            glView.setEGLContextClientVersion(2);glView.setPreserveEGLContextOnPause(true);
+            glView.setRenderer(renderer);glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+            glView.setFocusableInTouchMode(true);activity.setContentView(glView);glView.requestFocus();
+            if(!sensors.registerListener(this,rotationSensor,SensorManager.SENSOR_DELAY_GAME,main)){
+                fail("Headtracking konnte nicht gestartet werden.");return;
+            }
+            main.postDelayed(startupTimeout,7000);
+        }catch(RuntimeException failure){fail("VR konnte nicht gestartet werden.");}
+    }
+    private void fail(String reason){if(!stopped)host.vrExit(reason);}
+    private void displayReady(Surface surface){
+        if(stopped){return;}
+        try{
+            if(virtualDisplay!=null){firstFrame=false;main.removeCallbacks(startupTimeout);main.postDelayed(startupTimeout,7000);virtualDisplay.setSurface(surface);return;}
+            DisplayManager manager=(DisplayManager)activity.getSystemService(Context.DISPLAY_SERVICE);
+            if(manager==null)throw new IllegalStateException("DisplayManager");
+            int dpi=densityDpi;
+            virtualDisplay=manager.createVirtualDisplay("Browsa VR - private",WIDTH,HEIGHT,dpi,surface,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY|DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+                new VirtualDisplay.Callback(){@Override public void onStopped(){if(!stopped)fail("VR-Anzeige wurde beendet.");}},main);
+            if(virtualDisplay==null||virtualDisplay.getDisplay()==null)throw new IllegalStateException("virtual display");
+            presentation=new Presentation(activity,virtualDisplay.getDisplay(),android.R.style.Theme_Material_NoActionBar_Fullscreen){
+                @Override public boolean dispatchKeyEvent(KeyEvent event){
+                    if(handleKey(event))return true;
+                    if(event.getKeyCode()==KeyEvent.KEYCODE_BACK){
+                        if(event.getAction()==KeyEvent.ACTION_UP&&!stopped)host.vrExit(null);
+                        return true;
+                    }
+                    return super.dispatchKeyEvent(event);
+                }
+            };
+            Window window=presentation.getWindow();
+            if(window!=null){
+                window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN|WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+                window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+            buildPanel(presentation.getContext());
+            presentation.setContentView(shell);presentation.setOnDismissListener(d->{if(!stopped)fail("VR-Anzeige geschlossen.");});
+            presentation.show();
+            if(window!=null)window.setLayout(-1,-1);
+            ready=true;host.vrReady();recenter();message("Blick ausrichten · tippen = auswählen · lang halten = zentrieren · Setup für Brillenkorrektur");
+        }catch(RuntimeException|LinkageError failure){fail("Virtuelle Anzeige ist auf diesem Gerät nicht verfügbar.");}
+    }
+    private int dp(float value){return Math.round(value*densityDpi/160f);}
+    private void detach(View view){if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);}
+    private LinearLayout row(Context c){LinearLayout r=new LinearLayout(c);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
+    private LinearLayout column(Context c){LinearLayout r=new LinearLayout(c);r.setOrientation(LinearLayout.VERTICAL);return r;}
+    private Button key(Context c,String label,Runnable action){
+        Button b=new Button(c);b.setText(label);b.setAllCaps(false);b.setTextSize(12);b.setTextColor(0xfff3f5f8);
+        b.setMinHeight(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(3),0,dp(3),0);
+        b.setFocusable(false);b.setBackground(new GlassDrawable(0xb9283039,dp(13),densityDpi/160f,true,true,false));
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private TextView label(Context c,String text,int size){
+        TextView v=new TextView(c);v.setText(text);v.setTextSize(size);v.setTextColor(0xffedf1f6);v.setGravity(Gravity.CENTER);return v;
+    }
+    private void addKey(LinearLayout row,Button b,float weight,int height){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(height),weight);p.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,p);
+    }
+    private void buildPanel(Context c){
+        shell=column(c);shell.setBackgroundColor(0xff111318);
+        contentHost=new FrameLayout(c);shell.addView(contentHost,new LinearLayout.LayoutParams(-1,0,1));
+        detach(appRoot);contentHost.addView(appRoot,new FrameLayout.LayoutParams(-1,-1));
+        keyboard=column(c);keyboard.setBackgroundColor(0xff161b22);keyboard.setPadding(dp(5),dp(2),dp(5),dp(2));shell.addView(keyboard,new LinearLayout.LayoutParams(-1,-2));keyboard.setVisibility(View.GONE);
+        buildKeyboard(c);
+        controls=row(c);controls.setPadding(dp(5),dp(2),dp(5),dp(2));controls.setBackgroundColor(0xff171b21);
+        addKey(controls,key(c,"Zurück",()->{if(settings!=null){closeSettings();return;}if(keyboardVisible()){showKeyboard(false);return;}host.vrBack();}),1,38);
+        addKey(controls,key(c,"↑",()->scroll(-1)),.58f,38);
+        addKey(controls,key(c,"↓",()->scroll(1)),.58f,38);
+        addKey(controls,key(c,"Tastatur",()->{if(settings!=null)closeSettings();boolean open=!keyboardVisible();if(open)host.vrPrepareKeyboard();showKeyboard(open);}),1.2f,38);
+        addKey(controls,key(c,"Setup",this::toggleSettings),.95f,38);
+        addKey(controls,key(c,"Reset",this::recenter),.88f,38);
+        addKey(controls,key(c,"2D ×",()->host.vrExit(null)),.85f,38);
+        shell.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void buildKeyboard(Context c){
+        letterKeys.clear();
+        String[] rows={"1234567890","qwertzuiop","asdfghjkl","yxcvbnm"};
+        for(int i=0;i<rows.length;i++){
+            LinearLayout r=row(c);String line=rows[i];
+            if(i==3)addKey(r,key(c,"⇧",()->{shifted=!shifted;updateLetters();}),1.25f,31);
+            for(int n=0;n<line.length();n++){
+                String symbol=String.valueOf(line.charAt(n));
+                Button b=key(c,symbol,()->{host.vrType(shifted?symbol.toUpperCase(Locale.ROOT):symbol);if(shifted){shifted=false;updateLetters();}});
+                if(Character.isLetter(symbol.charAt(0)))letterKeys.add(b);
+                b.setTag(symbol);addKey(r,b,1,31);
+            }
+            if(i==3)addKey(r,key(c,"⌫",()->host.vrType("BACKSPACE")),1.3f,31);
+            keyboard.addView(r);
+        }
+        LinearLayout r=row(c);
+        for(String symbol:new String[]{"https://",".","/","-","_",":","@","?","&","=","#"})addKey(r,key(c,symbol,()->host.vrType(symbol)),symbol.length()>1?2f:1f,31);
+        addKey(r,key(c,"Leer",()->host.vrType(" ")),1.6f,31);addKey(r,key(c,"Go",()->host.vrType("ENTER")),1.4f,31);
+        keyboard.addView(r);
+    }
+    private void updateLetters(){for(Button b:letterKeys){String s=(String)b.getTag();b.setText(shifted?s.toUpperCase(Locale.ROOT):s);}}
+    boolean keyboardVisible(){return keyboard!=null&&keyboard.getVisibility()==View.VISIBLE;}
+    void showKeyboard(boolean visible){if(keyboard!=null){if(visible&&settings!=null)closeSettings();keyboard.setVisibility(visible?View.VISIBLE:View.GONE);resetDwell();}}
+    void message(String text){
+        if(!isReady()||contentHost==null)return;
+        if(notice!=null)contentHost.removeView(notice);
+        TextView current=label(presentation.getContext(),text,14);notice=current;
+        current.setPadding(dp(12),dp(8),dp(12),dp(8));current.setElevation(dp(22));
+        current.setBackground(new GlassDrawable(0xef242831,dp(18),densityDpi/160f,true,true,false));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(16);
+        contentHost.addView(current,lp);
+        main.postDelayed(()->{if(notice==current){contentHost.removeView(current);notice=null;}},3000);
+    }
+    private void closeSettings(){if(settings!=null){contentHost.removeView(settings);settings=null;values.clear();dwellButton=null;resetDwell();}}
+    private void toggleSettings(){
+        if(settings!=null){closeSettings();return;}showKeyboard(false);
+        Context c=presentation.getContext();
+        settings=new ScrollView(c);settings.setFillViewport(true);settings.setBackgroundColor(0xf7191e27);settings.setElevation(dp(16));
+        LinearLayout body=column(c);body.setPadding(dp(12),dp(5),dp(12),dp(5));
+        LinearLayout top=row(c);TextView heading=label(c,"VR · Einrichtung",16);top.addView(heading,new LinearLayout.LayoutParams(0,dp(34),1));
+        addKey(top,key(c,"Schließen",this::closeSettings),.5f,32);body.addView(top);
+        String[][] pairs={{"size","Leinwand","distance","Abstand"},{"x","Seitwärts","y","Höhe"},{"ipd","Augenabstand","fov","Sichtfeld"},{"warp","Linsenkorrektur","volume","Lautstärke"}};
+        for(String[] pair:pairs){
+            LinearLayout r=row(c);
+            for(int i=0;i<4;i+=2)r.addView(setting(c,pair[i],pair[i+1]),new LinearLayout.LayoutParams(0,-2,1));
+            body.addView(r);
+        }
+        LinearLayout actions=row(c);
+        Button dwell=key(c,"",()->{config=config.adjust("dwell",1);save();refreshSettings();resetDwell();});dwellButton=dwell;
+        addKey(actions,dwell,1.3f,34);
+        addKey(actions,key(c,"Zentrieren",this::recenter),1,34);
+        addKey(actions,key(c,"Standard",()->{config=VrMath.Config.defaults();save();recenter();refreshSettings();}),1,34);
+        body.addView(actions);body.addView(label(c,"Tippen = auswählen · lang halten = zentrieren · Android-Zurück = VR beenden",11),new LinearLayout.LayoutParams(-1,dp(30)));
+        settings.addView(body,new ScrollView.LayoutParams(-1,-2));contentHost.addView(settings,new FrameLayout.LayoutParams(-1,-1));
+        refreshSettings();resetDwell();
+    }
+    private LinearLayout setting(Context c,String name,String title){
+        LinearLayout r=row(c);LinearLayout col=column(c);col.addView(label(c,title,11));
+        TextView value=label(c,"",12);values.put(name,value);col.addView(value);
+        addKey(r,key(c,"−",()->adjust(name,-1)),.38f,34);
+        r.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+        addKey(r,key(c,"+",()->adjust(name,1)),.38f,34);return r;
+    }
+    private void adjust(String name,int dir){
+        if("volume".equals(name)){
+            AudioManager a=(AudioManager)activity.getSystemService(Context.AUDIO_SERVICE);
+            if(a!=null)a.adjustStreamVolume(AudioManager.STREAM_MUSIC,dir>0?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER,0);
+        }else{config=config.adjust(name,dir);save();updateGaze();}
+        refreshSettings();resetDwell();
+    }
+    private void refreshSettings(){
+        VrMath.Config c=config;
+        put("size",String.format(Locale.GERMANY,"%.2f m",c.width));put("distance",String.format(Locale.GERMANY,"%.2f m",c.distance));
+        put("x",String.format(Locale.GERMANY,"%+.0f cm",c.x*100));put("y",String.format(Locale.GERMANY,"%+.0f cm",c.y*100));
+        put("ipd",String.format(Locale.GERMANY,"%.0f mm",c.ipd*1000));put("fov",String.format(Locale.GERMANY,"%.0f°",c.fov));
+        put("warp",String.format(Locale.GERMANY,"%+.2f",c.warp));
+        AudioManager a=(AudioManager)activity.getSystemService(Context.AUDIO_SERVICE);
+        if(a!=null)put("volume",a.getStreamVolume(AudioManager.STREAM_MUSIC)+" / "+a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        if(dwellButton!=null)dwellButton.setText(c.dwell?"Blickhalten: an":"Blickhalten: aus");
+    }
+    private void put(String name,String text){TextView v=values.get(name);if(v!=null)v.setText(text);}
+    private void save(){VrMath.Config c=config;preferences.edit().putFloat("width",c.width).putFloat("distance",c.distance)
+        .putFloat("x",c.x).putFloat("y",c.y).putFloat("ipd",c.ipd).putFloat("warp",c.warp).putFloat("fov",c.fov).putBoolean("dwell",c.dwell).apply();}
+    void recenter(){reference=latest==null?null:latest.clone();pose=VrMath.IDENTITY.clone();resetDwell();updateGaze();}
+    private void resetDwell(){stableHit=null;stableSince=0;dwellLatched=false;dwellProgress=0;}
+    private void updateGaze(){hit=VrMath.gaze(pose,config);gaze=hit;}
+    @Override public void onSensorChanged(SensorEvent e){
+        if(stopped)return;float[] rotation=new float[9],screen=new float[9];SensorManager.getRotationMatrixFromVector(rotation,e.values);
+        int r=activity.getWindowManager().getDefaultDisplay().getRotation();
+        int x=SensorManager.AXIS_X,y=SensorManager.AXIS_Y;
+        if(r==Surface.ROTATION_90){x=SensorManager.AXIS_Y;y=SensorManager.AXIS_MINUS_X;}
+        else if(r==Surface.ROTATION_180){x=SensorManager.AXIS_MINUS_X;y=SensorManager.AXIS_MINUS_Y;}
+        else if(r==Surface.ROTATION_270){x=SensorManager.AXIS_MINUS_Y;y=SensorManager.AXIS_X;}
+        if(!SensorManager.remapCoordinateSystem(rotation,x,y,screen))return;
+        latest=screen;
+        if(reference==null||r!=lastRotation){reference=screen.clone();lastRotation=r;resetDwell();}
+        pose=VrMath.relative(reference,screen);updateGaze();
+        if(!config.dwell||!isReady()||!firstFrame||dragBusy||pressAt!=0){dwellProgress=0;return;}
+        long now=SystemClock.uptimeMillis();
+        if(hit==null){resetDwell();return;}
+        if(!VrMath.near(stableHit,hit,.025f)){stableHit=hit;stableSince=now;dwellLatched=false;dwellProgress=0;return;}
+        if(!dwellLatched){
+            dwellProgress=Math.min(1f,(now-stableSince)/1450f);
+            if(dwellProgress>=1f&&now-lastClick>900){dwellLatched=true;click(hit);}
+        }
+    }
+    @Override public void onAccuracyChanged(Sensor s,int accuracy){}
+    private void triggerDown(){if(pressAt==0)pressAt=SystemClock.uptimeMillis();}
+    private void triggerUp(){if(pressAt==0)return;long duration=SystemClock.uptimeMillis()-pressAt;pressAt=0;
+        if(duration>=750){recenter();return;}if(isReady()&&firstFrame){click(hit);dwellLatched=true;}}
+    boolean handleKey(KeyEvent e){
+        int code=e.getKeyCode();
+        if(code!=KeyEvent.KEYCODE_DPAD_CENTER&&code!=KeyEvent.KEYCODE_ENTER&&code!=KeyEvent.KEYCODE_BUTTON_A&&code!=KeyEvent.KEYCODE_SPACE&&code!=KeyEvent.KEYCODE_VOLUME_UP)return false;
+        if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)triggerDown();
+        if(e.getAction()==KeyEvent.ACTION_UP)triggerUp();return true;
+    }
+    private void click(VrMath.Hit h){
+        if(stopped||!ready||!firstFrame||latest==null||h==null||shell==null||dragBusy||shell.getWidth()==0||shell.getHeight()==0)return;
+        long now=SystemClock.uptimeMillis();if(now-lastClick<180)return;lastClick=now;
+        float x=Math.min(shell.getWidth()-1,h.u*shell.getWidth()),y=Math.min(shell.getHeight()-1,h.v*shell.getHeight());
+        motion(now,now,MotionEvent.ACTION_DOWN,x,y);if(!stopped)motion(now,now+1,MotionEvent.ACTION_UP,x,y);
+    }
+    private void motion(long down,long time,int action,float x,float y){
+        if(stopped||shell==null)return;
+        MotionEvent e=MotionEvent.obtain(down,time,action,x,y,0);e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try{shell.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    private void scroll(int direction){
+        if(settings!=null){settings.smoothScrollBy(0,direction*dp(125));return;}
+        if(dragBusy||contentHost==null||contentHost.getHeight()<dp(60))return;
+        dragBusy=true;long down=SystemClock.uptimeMillis();float x=contentHost.getWidth()*.52f;
+        float start=contentHost.getHeight()*(direction>0?.76f:.24f),end=contentHost.getHeight()*(direction>0?.24f:.76f);
+        motion(down,down,MotionEvent.ACTION_DOWN,x,start);
+        for(int i=1;i<=7;i++){final int step=i;main.postDelayed(()->{if(!stopped)motion(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,x,start+(end-start)*step/7f);},i*23L);}
+        main.postDelayed(()->{if(!stopped)motion(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,end);dragBusy=false;resetDwell();},190);
+    }
+    void stop(){
+        if(stopped)return;stopped=true;ready=false;
+        main.removeCallbacksAndMessages(null);if(sensors!=null)sensors.unregisterListener(this);
+        detach(appRoot);if(presentation!=null){presentation.setOnDismissListener(null);try{presentation.dismiss();}catch(RuntimeException ignored){}presentation=null;}
+        if(virtualDisplay!=null){try{virtualDisplay.setSurface(null);virtualDisplay.release();}catch(RuntimeException ignored){}virtualDisplay=null;}
+        if(glView!=null){if(renderer!=null)glView.queueEvent(renderer::release);try{glView.onPause();}catch(RuntimeException ignored){}}
+        if(!oldKeepAwake)activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        activity.setRequestedOrientation(oldOrientation);
+    }
+    private final class VrSurface extends GLSurfaceView {
+        VrSurface(Context c){super(c);}
+        @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:triggerDown();return true;
+            case MotionEvent.ACTION_UP:triggerUp();return true;
+            case MotionEvent.ACTION_CANCEL:pressAt=0;resetDwell();return true;
+            default:return true;}}
+    }
+    private final class Renderer implements GLSurfaceView.Renderer {
+        private int texture,program,flat,vertexCount,screenWidth,screenHeight;
+        private SurfaceTexture stream;
+        private Surface surface;
+        private final AtomicBoolean frame=new AtomicBoolean();
+        private final float[] texMatrix=new float[16],view=new float[16],projection=new float[16],model=new float[16],pv=new float[16],mvp=new float[16];
+        private FloatBuffer mesh,point,grid;
+        private boolean hasImage;
+        @Override public void onSurfaceCreated(javax.microedition.khronos.opengles.GL10 unused,javax.microedition.khronos.egl.EGLConfig cfg){
+            try{
+                release();
+                program=link(
+                    "attribute vec2 pos;attribute vec2 uv;uniform mat4 mvp;uniform mat4 texMat;uniform float warp;varying vec2 tc;void main(){vec4 p=mvp*vec4(pos,0.,1.);if(p.w>0.001){vec2 q=p.xy/p.w;float r=min(dot(q,q),4.);p.xy=q*(1.+warp*r)*p.w;}gl_Position=p;tc=(texMat*vec4(uv,0.,1.)).xy;}",
+                    "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES image;varying vec2 tc;void main(){gl_FragColor=texture2D(image,tc);}");
+                flat=link(
+                    "attribute vec3 pos;uniform mat4 mvp;uniform float warp;uniform float size;void main(){vec4 p=mvp*vec4(pos,1.);if(p.w>0.001){vec2 q=p.xy/p.w;float r=min(dot(q,q),4.);p.xy=q*(1.+warp*r)*p.w;}gl_Position=p;gl_PointSize=size;}",
+                    "precision mediump float;uniform vec4 color;uniform float point;void main(){if(point>0.5){float r=length(gl_PointCoord-vec2(.5));if(r>.49||r<.19)discard;}gl_FragColor=color;}");
+                int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+                GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+                stream=new SurfaceTexture(texture);stream.setDefaultBufferSize(WIDTH,HEIGHT);stream.setOnFrameAvailableListener(s->frame.set(true));
+                surface=new Surface(stream);final Surface destination=surface;
+                Matrix.setIdentityM(texMatrix,0);mesh=mesh();point=buffer(new float[3]);grid=grid();
+                GLES20.glClearColor(.026f,.033f,.047f,1f);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
+                main.post(()->displayReady(destination));
+            }catch(RuntimeException|LinkageError failure){main.post(()->fail("OpenGL-VR ist auf diesem Gerät nicht verfügbar."));}
+        }
+        @Override public void onSurfaceChanged(javax.microedition.khronos.opengles.GL10 gl,int w,int h){screenWidth=w;screenHeight=h;}
+        @Override public void onDrawFrame(javax.microedition.khronos.opengles.GL10 ignored){
+            if(program==0||screenWidth<2||screenHeight<1)return;
+            if(frame.getAndSet(false)&&stream!=null)try{
+                stream.updateTexImage();stream.getTransformMatrix(texMatrix);
+                if(!hasImage){hasImage=true;main.post(()->{if(!stopped){firstFrame=true;main.removeCallbacks(startupTimeout);}});}
+            }catch(RuntimeException failure){main.post(()->fail("VR-Bild konnte nicht übertragen werden."));return;}
+            VrMath.Config c=config;float[] r=pose;VrMath.Hit cursor=gaze;
+            for(int eye=0;eye<2;eye++){
+                int x=eye==0?0:screenWidth/2,w=eye==0?screenWidth/2:screenWidth-screenWidth/2;
+                GLES20.glViewport(x,0,w,screenHeight);GLES20.glScissor(x,0,w,screenHeight);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+                VrMath.view(r,(eye==0?-1:1)*c.ipd/2f,view);Matrix.perspectiveM(projection,0,c.fov,w/(float)screenHeight,.05f,25f);
+                Matrix.multiplyMM(pv,0,projection,0,view,0);
+                drawGrid(c);
+                Matrix.setIdentityM(model,0);Matrix.translateM(model,0,c.x,c.y,-c.distance);Matrix.scaleM(model,0,c.width/2f,c.height()/2f,1f);
+                Matrix.multiplyMM(mvp,0,pv,0,model,0);
+                if(hasImage)drawScreen(c);
+                drawPointer(c,cursor);
+            }
+        }
+        private void drawScreen(VrMath.Config c){
+            GLES20.glUseProgram(program);int p=GLES20.glGetAttribLocation(program,"pos"),u=GLES20.glGetAttribLocation(program,"uv");
+            mesh.position(0);GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,16,mesh);GLES20.glEnableVertexAttribArray(p);
+            mesh.position(2);GLES20.glVertexAttribPointer(u,2,GLES20.GL_FLOAT,false,16,mesh);GLES20.glEnableVertexAttribArray(u);
+            matrix(program,"mvp",mvp);matrix(program,"texMat",texMatrix);GLES20.glUniform1f(GLES20.glGetUniformLocation(program,"warp"),c.warp);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(program,"image"),0);GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,vertexCount);
+            GLES20.glDisableVertexAttribArray(p);GLES20.glDisableVertexAttribArray(u);
+        }
+        private void drawGrid(VrMath.Config c){
+            GLES20.glUseProgram(flat);int location=GLES20.glGetAttribLocation(flat,"pos");
+            grid.position(0);GLES20.glVertexAttribPointer(location,3,GLES20.GL_FLOAT,false,0,grid);GLES20.glEnableVertexAttribArray(location);
+            matrix(flat,"mvp",pv);GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"warp"),c.warp);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"point"),0);GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),1);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),.073f,.096f,.132f,1);GLES20.glDrawArrays(GLES20.GL_LINES,0,grid.capacity()/3);GLES20.glDisableVertexAttribArray(location);
+        }
+        private void drawPointer(VrMath.Config c,VrMath.Hit cursor){
+            GLES20.glUseProgram(flat);int p=GLES20.glGetAttribLocation(flat,"pos");
+            point.position(0);point.put(cursor==null?0:cursor.u*2-1).put(cursor==null?0:1-cursor.v*2).put(0);point.position(0);
+            GLES20.glVertexAttribPointer(p,3,GLES20.GL_FLOAT,false,0,point);GLES20.glEnableVertexAttribArray(p);
+            if(cursor==null){Matrix.setIdentityM(model,0);matrix(flat,"mvp",model);}else matrix(flat,"mvp",mvp);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"warp"),cursor==null?0:c.warp);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"point"),1);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),Math.max(12,screenHeight*.015f));
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),.035f,.055f,.07f,1);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),Math.max(8,screenHeight*.010f));
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),1f-dwellProgress*.5f,1,1,1);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
+            GLES20.glDisableVertexAttribArray(p);
+        }
+        private void matrix(int pr,String key,float[] m){GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(pr,key),1,false,m,0);}
+        private FloatBuffer mesh(){
+            int nx=28,ny=18;float[] a=new float[nx*ny*6*4];int n=0;
+            for(int y=0;y<ny;y++)for(int x=0;x<nx;x++){
+                float u=x/(float)nx,v=y/(float)ny,U=(x+1)/(float)nx,V=(y+1)/(float)ny;
+                for(float[] vertex:new float[][]{{u,v},{U,v},{U,V},{u,v},{U,V},{u,V}}){
+                    a[n++]=vertex[0]*2-1;a[n++]=vertex[1]*2-1;a[n++]=vertex[0];a[n++]=vertex[1];
+                }
+            }vertexCount=n/4;return buffer(a);
+        }
+        private FloatBuffer grid(){
+            java.util.ArrayList<Float> list=new java.util.ArrayList<>();
+            for(int i=-7;i<=7;i++)line(list,i,-1.7f,-1,i,-1.7f,-14);
+            for(int z=-2;z>=-14;z--)line(list,-7,-1.7f,z,7,-1.7f,z);
+            float[] a=new float[list.size()];for(int i=0;i<a.length;i++)a[i]=list.get(i);return buffer(a);
+        }
+        private void line(java.util.List<Float> l,float... f){for(float x:f)l.add(x);}
+        private FloatBuffer buffer(float[] a){FloatBuffer b=ByteBuffer.allocateDirect(a.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();b.put(a);b.position(0);return b;}
+        private int compile(int kind,String code){int s=GLES20.glCreateShader(kind);GLES20.glShaderSource(s,code);GLES20.glCompileShader(s);int[] ok=new int[1];GLES20.glGetShaderiv(s,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0){String log=GLES20.glGetShaderInfoLog(s);GLES20.glDeleteShader(s);throw new IllegalStateException(log);}return s;}
+        private int link(String v,String f){int vs=compile(GLES20.GL_VERTEX_SHADER,v),fs=compile(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,vs);GLES20.glAttachShader(p,fs);GLES20.glLinkProgram(p);GLES20.glDeleteShader(vs);GLES20.glDeleteShader(fs);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0){GLES20.glDeleteProgram(p);throw new IllegalStateException("VR shader link");}return p;}
+        void release(){
+            hasImage=false;frame.set(false);
+            if(surface!=null){surface.release();surface=null;}if(stream!=null){stream.release();stream=null;}
+            if(texture!=0){int[] t={texture};GLES20.glDeleteTextures(1,t,0);texture=0;}
+            if(program!=0){GLES20.glDeleteProgram(program);program=0;}if(flat!=0){GLES20.glDeleteProgram(flat);flat=0;}
+        }
+    }
+}
