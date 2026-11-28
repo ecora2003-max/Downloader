@@ -60,6 +60,15 @@ final class BrowserChromePolicy {
         else if(bOpen)b+=free;
         return new int[]{a,b,Math.max(viewport,other+a+b)};
     }
+    static int disclosureFooterTop(int contentHeight,int actionHeight){
+        return Math.max(0,contentHeight-actionHeight);
+    }
+    static int disclosureDetailsHeight(int contentHeight,int headingHeight,int actionHeight,int gap){
+        return Math.max(0,disclosureFooterTop(contentHeight,actionHeight)-headingHeight-gap);
+    }
+    static float disclosureRotation(float from,boolean expanded,float progress){
+        return from+((expanded?180f:0f)-from)*unit(progress);
+    }
     static int foldHeight(int from,int to,float progress){
         return Math.round(from+(to-from)*unit(progress));
     }
