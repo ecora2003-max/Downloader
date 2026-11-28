@@ -56,8 +56,10 @@ public class MainActivity extends Activity {
     private BrowserTab activeTab;
     private final Bookmarks bookmarks=new Bookmarks();
     private final SiteExceptions exceptions=new SiteExceptions();
-    private static final NetworkBlocker NETWORK=new NetworkBlocker();
-    private static boolean networkInitialized;
+    private static final NetworkBlocker NETWORK=BlocklistUpdater.POLICY;
+    private Button blocklistButton,blocklistUpdateButton;
+    private TextView blocklistStatus;
+    private AlertDialog blocklistDialog;
     private Switch networkSwitch;
     private Button networkLogButton;
     private Button bookmarkButton,bookmarkListButton;
@@ -149,7 +151,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (closed) return;
             if (!paused && activeTab != null && !activeTab.page.isEmpty()) scan();
-            if(!paused&&protectionDialog!=null)refreshNetworkControls();
+            if(!paused&&(protectionDialog!=null||blocklistDialog!=null))refreshNetworkControls();
             handler.postDelayed(this, 1700);
         }
     };
@@ -844,19 +846,7 @@ public class MainActivity extends Activity {
         if(tab==activeTab)refreshControls();refreshLog(tab);
         return entry;
     }
-    private void loadNetworkSettings(){
-        android.content.SharedPreferences prefs=getSharedPreferences("network_protection",MODE_PRIVATE);
-        NETWORK.setEnabled(prefs.getBoolean("enabled",true));
-        NETWORK.setAllowed(prefs.getStringSet("allowed_hosts",new HashSet<String>()));
-        if(networkInitialized)return;
-        HashSet<String> hosts=new HashSet<>();
-        for(String asset:new String[]{"network_hosts_stevenblack.txt","network_hosts_adaway.txt"}){
-            try(java.io.Reader reader=new java.io.InputStreamReader(getAssets().open(asset),java.nio.charset.StandardCharsets.UTF_8)){
-                hosts.addAll(NetworkBlocker.readHosts(reader));
-            }catch(java.io.IOException e){android.util.Log.e("Downloader","Netzwerk-Hostliste nicht verfügbar",e);}
-        }
-        NETWORK.setHosts(hosts);networkInitialized=true;
-    }
+    private void loadNetworkSettings(){BlocklistUpdater.initialize(getApplicationContext());}
     private static void installNetworkWorkerFilter(){
         try{
             ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
@@ -884,6 +874,42 @@ public class MainActivity extends Activity {
     }
     private void refreshNetworkControls(){
         if(networkLogButton!=null)networkLogButton.setText("Netzwerkprotokoll · "+NETWORK.total()+" blockiert  ›");
+        long when=BlocklistUpdater.updatedAt();
+        String date=when>0?new SimpleDateFormat("dd.MM.yy HH:mm",Locale.GERMANY).format(new Date(when)):"App-Stand";
+        boolean running=BlocklistUpdater.running(),failed=BlocklistUpdater.failed();
+        if(blocklistButton!=null)blocklistButton.setText("Blocklisten · "+(running?"Aktualisiere…":date)+"  ›");
+        if(blocklistStatus!=null){
+            String status=NETWORK.hostCount()+" Hosts · "+NETWORK.suffixCount()+" Domainregeln\nLetzte Aktualisierung: "+date;
+            if(running)status+="\nAktualisierung läuft …";
+            else if(failed)status+="\nLetzter Versuch fehlgeschlagen. Bisherige Liste bleibt aktiv.";
+            blocklistStatus.setText(status);
+        }
+        if(blocklistUpdateButton!=null){blocklistUpdateButton.setEnabled(!running);blocklistUpdateButton.setText(running?"Aktualisierung läuft …":"Jetzt aktualisieren");}
+    }
+    private void showBlocklistSettings(){
+        if(blocklistDialog!=null&&blocklistDialog.isShowing())return;
+        LinearLayout box=vertical();box.setPadding(dp(22),dp(6),dp(22),dp(12));
+        blocklistStatus=text("",14,TEXT,false);box.addView(blocklistStatus,new LinearLayout.LayoutParams(-1,-2));
+        Switch auto=protectionToggle("Automatisch aktualisieren");
+        auto.setChecked(BlocklistUpdater.automatic(this));
+        box.addView(auto,new LinearLayout.LayoutParams(-1,dp(48)));
+        auto.setOnCheckedChangeListener((v,enabled)->{
+            BlocklistUpdater.setAutomatic(this,enabled);BlocklistUpdateJob.schedule(this,enabled);
+            refreshNetworkControls();
+        });
+        TextView sources=text("Steven Black · AdAway · ca. alle 24 Stunden",12,MUTED,false);
+        box.addView(sources,new LinearLayout.LayoutParams(-1,-2));
+        blocklistUpdateButton=button("Jetzt aktualisieren",true);
+        LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(-1,dp(44));action.topMargin=dp(14);
+        box.addView(blocklistUpdateButton,action);
+        blocklistUpdateButton.setOnClickListener(v->{
+            blocklistUpdateButton.setEnabled(false);blocklistUpdateButton.setText("Aktualisierung läuft …");
+            BlocklistUpdater.refreshManually(getApplicationContext());
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Blocklisten").setView(box).setNegativeButton("Schließen",null).create();
+        blocklistDialog=dialog;
+        dialog.setOnDismissListener(d->{if(blocklistDialog==dialog){blocklistDialog=null;blocklistStatus=null;blocklistUpdateButton=null;}});
+        refreshNetworkControls();dialog.show();
     }
     private boolean networkAllowsDownload(String url){
         NetworkBlocker.Match m=NETWORK.matchUrl(url);
@@ -993,6 +1019,8 @@ public class MainActivity extends Activity {
         for(Switch s:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(s,new LinearLayout.LayoutParams(-1,dp(43)));
         networkLogButton=button("",false);networkLogButton.setTextSize(12);networkLogButton.setTextColor(ACCENT);
         networkLogButton.setOnClickListener(v->showNetworkLog());body.addView(networkLogButton,new LinearLayout.LayoutParams(-1,dp(38)));
+        blocklistButton=button("",false);blocklistButton.setTextSize(12);blocklistButton.setTextColor(ACCENT);
+        blocklistButton.setOnClickListener(v->showBlocklistSettings());body.addView(blocklistButton,new LinearLayout.LayoutParams(-1,dp(38)));
         networkSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
         });
@@ -1061,7 +1089,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(90),dp(42));cp.setMargins(dp(7),0,0,0);actions.addView(clear,cp);
         body.addView(actions);
         int availableHeight=appRoot.getHeight()>0?appRoot.getHeight():getResources().getDisplayMetrics().heightPixels;
-        boolean compactSheet=availableHeight<dp(570);
+        boolean compactSheet=availableHeight<dp(620);
         if(compactSheet){
             listArea.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(185)));
             ScrollView sheetScroll=new ScrollView(this);sheetScroll.setFillViewport(true);
@@ -1080,7 +1108,7 @@ public class MainActivity extends Activity {
                     else if(which==1)confirmException(url);else copyText(url);
                 }).show();
         });
-        dialog.setOnDismissListener(d->{if(protectionDialog==dialog){protectionDialog=null;loggedTab=null;logAdapter=null;protectionSwitch=null;internalSwitch=null;overlaySwitch=null;networkSwitch=null;networkLogButton=null;protectionCount=null;}});
+        dialog.setOnDismissListener(d->{if(protectionDialog==dialog){protectionDialog=null;loggedTab=null;logAdapter=null;protectionSwitch=null;internalSwitch=null;overlaySwitch=null;networkSwitch=null;networkLogButton=null;blocklistButton=null;protectionCount=null;if(blocklistDialog!=null)blocklistDialog.dismiss();}});
         dialog.show();
         android.view.Window w=dialog.getWindow();if(w!=null){
             w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);
@@ -1667,7 +1695,7 @@ public class MainActivity extends Activity {
     private void styleButton(Button b,boolean active){b.setTextColor(active?BG:TEXT);b.setBackground(shape(active?ACCENT:CARD,active?0:BORDER,10));}
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();}
     @Override protected void onPause(){paused=true;cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
-    @Override protected void onResume(){super.onResume();paused=false;if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();}
+    @Override protected void onResume(){super.onResume();paused=false;BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();}
     @Override public void onBackPressed(){
         if(customView!=null){exitFullscreen();return;}
         if(playerFullscreen){setPlayerFullscreen(false);return;}
