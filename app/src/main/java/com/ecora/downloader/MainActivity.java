@@ -101,6 +101,11 @@ public class MainActivity extends Activity {
     /** Scroll the active target directly; never re-enter shell touch dispatch for a browser page. */
     private boolean scrollVrPanel(int direction){
         if(vr==null||direction==0)return false;
+        if(toolPage!=null){
+            if(bookmarkList!=null)scrollProtectionList(bookmarkList,direction);
+            else {View target=findVrScrollView(toolContent);if(target instanceof ScrollView){ScrollView scroll=(ScrollView)target;scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));}}
+            return true;
+        }
         if(toolsExpanded&&floatingTools!=null){
             View target=findVrScrollView(floatingTools);
             if(target instanceof ScrollView){ScrollView scroll=(ScrollView)target;scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));}
@@ -250,6 +255,15 @@ public class MainActivity extends Activity {
     };
     private GlassDrawable menuLowerGlass;
     private LinearLayout menuLower;
+    private Button vrMode,toolDismiss;
+    private LinearLayout toolBubble,toolContent;
+    private TextView toolTitle;
+    private View toolScrim;
+    private GlassDrawable toolGlass;
+    private String toolPage;
+    private android.graphics.PointF toolOrigin;
+    private ListView bookmarkList;
+    private VrSetupPanel vrSetupPanel;
     private int scrollDelta;
     private void initEdgeToEdge(){
         android.view.Window window=getWindow();
@@ -408,6 +422,7 @@ public class MainActivity extends Activity {
     private void applyStatusVisibility(){
         boolean playing=watchingVideo(),animate=animateChrome()&&!playing;
         if(immersive()&&notchOpen())closeNotchPopup();
+        if(immersive()&&toolsExpanded)setToolsExpanded(false);
         // Cross-fade only the app's icons; keep the background and content geometry stable.
         boolean nativeOverlay=nativeStatusVisible||nativeStatusAnimation!=null;
         boolean showCustom=BrowserChromePolicy.customStatusVisible(vr!=null,playing,nativeOverlay);
@@ -430,7 +445,7 @@ public class MainActivity extends Activity {
         if(browserPanel!=null)browserPanel.setPadding(safeLeft,top,safeRight,keyboardBottom);
         if(notchBubble!=null)layoutNotchBubble(top,bottom);
         if(playerPanel!=null)margins(playerPanel,full?0:safeLeft,top,full?0:safeRight,full?0:bottom+dp(66));
-        if(floatingTools!=null)layoutToolsMenu(top,bottom);
+        if(floatingTools!=null){layoutToolsMenu(top,bottom);layoutToolPopup(top,bottom);}
         if(statusGradient!=null){
             int fade=dp(18);
             statusGradient.configure(pageBackground(),top,fade);
@@ -717,7 +732,7 @@ public class MainActivity extends Activity {
         appRoot.addView(collapsedChrome,new FrameLayout.LayoutParams(dp(54),dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
         collapsedChrome.setVisibility(View.GONE);
         foldButton.setOnLongClickListener(v->{if(browsing()){setToolsExpanded(false);collapseChrome(true);return true;}return false;});
-        buildBrowser();buildFloatingTools();buildNotchPopup();buildMedia();buildPlayer();buildDownloads();
+        buildBrowser();buildFloatingTools();buildNotchPopup();buildToolPopup();buildMedia();buildPlayer();buildDownloads();
         floatingStatus.bringToFront();floatingTools.bringToFront();
         buildTabOverview();
         browserStatus=new BrowserStatusOverlay(this);browserStatus.setElevation(dp(24));
@@ -833,7 +848,7 @@ public class MainActivity extends Activity {
 
         floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(6));
         floatingTools.setClipToPadding(false);
-        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(178),-2,Gravity.BOTTOM|Gravity.RIGHT);
+        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(124),-2,Gravity.BOTTOM|Gravity.RIGHT);
         content.addView(floatingTools,fp);
         toolsPanel=vertical();toolsPanel.setClipChildren(false);toolsPanel.setClipToPadding(false);
         int tint=LiquidPalette.materialTint(CARD,CARD,BG,dark,true);
@@ -845,15 +860,14 @@ public class MainActivity extends Activity {
             float x=BrowserChromePolicy.pointerTip(r-l-dp(22),0,r-l);
             menuLowerGlass.setPointer(x,dp(10));
         });
-        Button vrMode=iconButton("vr","VR-Modus",23);
-        vrMode.setOnClickListener(v->toggleVr(v));
-        Button security=iconButton("shield-center","Schutzcenter",23);
-        bookmarkButton=iconButton("bookmark","Lesezeichen hinzufügen; lange drücken für die Liste",23);
-        for(Button button:new Button[]{security,vrMode,bookmarkButton})
+        vrMode=iconButton("vr","VR-Modus",23);
+        vrMode.setOnClickListener(v->openToolPopup("vr",v));
+        bookmarkButton=iconButton("bookmark","Lesezeichen",23);
+        for(Button button:new Button[]{vrMode,bookmarkButton})
             menuLower.addView(button,new LinearLayout.LayoutParams(0,-1,1));
-        security.setOnClickListener(v->{if(activeTab!=null)showLog(activeTab);});
-        bookmarkButton.setOnClickListener(v->{setToolsExpanded(false);toggleBookmark();});
-        bookmarkButton.setOnLongClickListener(v->{showBookmarks(v);return true;});
+        bookmarkButton.setOnClickListener(v->openToolPopup("bookmarks",v));
+        bookmarkButton.setOnLongClickListener(v->{openToolPopup("bookmarks",v);return true;});
+        menuLower.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateToolPointer());
         ScrollView menuScroll=new ScrollView(this);menuScroll.setFillViewport(false);menuScroll.setVerticalScrollBarEnabled(false);
         menuScroll.setClipToPadding(false);menuScroll.addView(toolsPanel,new ScrollView.LayoutParams(-1,-2));
         floatingTools.addView(menuScroll,new LinearLayout.LayoutParams(-1,-2));
@@ -863,7 +877,7 @@ public class MainActivity extends Activity {
     private void layoutToolsMenu(int top,int bottom){
         int available=(appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels)-safeLeft-safeRight;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)floatingTools.getLayoutParams();
-        int width=BrowserChromePolicy.menuWidth(available,dp(178),dp(8));
+        int width=BrowserChromePolicy.menuWidth(available,dp(124),dp(8));
         if(lp.width!=width){lp.width=width;floatingTools.setLayoutParams(lp);}
         // Lower tip sits immediately above the toolbar, with the same right margin.
         margins(floatingTools,safeLeft+dp(8),top+dp(4),safeRight+dp(8),bottom+dp(64));
@@ -878,6 +892,7 @@ public class MainActivity extends Activity {
     }
     private void setToolsExpanded(boolean enabled){
         if(toolsPanel==null)return;
+        if(!enabled)closeToolPopup(false);
         toolsExpanded=enabled;
         if(enabled)closeNotchPopup();
         refreshOverlayOpacity();
@@ -901,6 +916,7 @@ public class MainActivity extends Activity {
         }
         int menuTint=LiquidPalette.materialTint(CARD,hint,behind,dark,true);
         if(notchGlass!=null)notchGlass.updateTint(LiquidPalette.withAlpha(menuTint,BrowserChromePolicy.NOTCH_SURFACE_ALPHA));
+        if(toolGlass!=null)toolGlass.updateTint(LiquidPalette.withAlpha(menuTint,BrowserChromePolicy.NOTCH_SURFACE_ALPHA));
         if(menuLowerGlass!=null)menuLowerGlass.updateTint(menuTint);
         if(collapsedChrome!=null&&collapsedChrome.getBackground() instanceof GlassDrawable)
             ((GlassDrawable)collapsedChrome.getBackground()).updateTint(tint);
@@ -1783,6 +1799,17 @@ public class MainActivity extends Activity {
         clear.setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
         logHeader.addView(clear,new LinearLayout.LayoutParams(dp(61),dp(32)));
         blockedCard.addView(logHeader,new LinearLayout.LayoutParams(-1,-2));
+        final TextView logTitle=navigationLogTitle;
+        View.OnLayoutChangeListener alignHeading=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(logTitle.getBaseline()<0)return;
+            android.graphics.Rect glyph=new android.graphics.Rect();
+            logTitle.getPaint().getTextBounds("B",0,1,glyph);
+            float centerY=logHeader.getTop()+logTitle.getTop()+logTitle.getBaseline()+glyph.exactCenterY();
+            float centerX=logHeader.getLeft()+logTitle.getLeft()+glyph.exactCenterX();
+            int inset=BrowserChromePolicy.diagonalHeadingInset(centerY,centerX);
+            if(logTitle.getPaddingLeft()!=inset)logTitle.setPadding(inset,0,0,0);
+        };
+        logHeader.addOnLayoutChangeListener(alignHeading);logTitle.addOnLayoutChangeListener(alignHeading);
         ListView list=protectionList=new ListView(this);
         list.setDivider(new android.graphics.drawable.ColorDrawable(LiquidPalette.withAlpha(BORDER,130)));
         list.setDividerHeight(dp(1));list.setNestedScrollingEnabled(true);
@@ -2018,6 +2045,88 @@ public class MainActivity extends Activity {
         else{openVrSetup(source);setToolsExpanded(false);}
     }
     private boolean notchOpen(){return libraryOpen||protectionOpen;}
+    private void buildToolPopup(){
+        toolScrim=new View(this);toolScrim.setElevation(dp(1.5f));toolScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        toolScrim.setOnClickListener(v->closeToolPopup(true));content.addView(toolScrim,new FrameLayout.LayoutParams(-1,-1));toolScrim.setVisibility(View.GONE);
+        toolBubble=vertical();toolBubble.setClickable(true);toolBubble.setElevation(dp(7));toolBubble.setPadding(dp(12),dp(10),dp(12),dp(16));
+        toolGlass=glass(glassTint(BrowserChromePolicy.NOTCH_SURFACE_ALPHA),28,true,false);toolBubble.setBackground(toolGlass);
+        content.addView(toolBubble,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));
+        LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
+        toolTitle=text("",16,TEXT,true);header.addView(toolTitle,new LinearLayout.LayoutParams(0,-2,1));
+        toolDismiss=iconButton("close","Ansicht schließen",20);toolDismiss.setBackground(glass(glassTint(90),19,true,false));
+        toolDismiss.setOnClickListener(v->closeToolPopup(true));header.addView(toolDismiss,new LinearLayout.LayoutParams(dp(44),dp(36)));
+        toolBubble.addView(header,new LinearLayout.LayoutParams(-1,dp(38)));
+        toolContent=vertical();toolBubble.addView(toolContent,new LinearLayout.LayoutParams(-1,0,1));
+        toolBubble.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateToolPointer());
+        toolBubble.setVisibility(View.GONE);
+    }
+    private void layoutToolPopup(int top,int bottom){
+        if(toolBubble==null)return;
+        // Anchored just above the still-open 64dp tool menu. Leave its pointer intact.
+        int low=bottom+dp(64+64+2);
+        margins(toolBubble,safeLeft+dp(8),top+dp(4),safeRight+dp(8),low);
+        margins(toolScrim,0,top,0,low);
+        updateToolPointer();
+    }
+    private void updateToolPointer(){
+        if(toolPage==null||toolGlass==null||menuLower==null||floatingTools==null)return;
+        Button anchor="vr".equals(toolPage)?vrMode:bookmarkButton;
+        if(anchor==null||anchor.getWidth()==0)return;
+        int menuWidth=((FrameLayout.LayoutParams)floatingTools.getLayoutParams()).width;
+        int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
+        int right=safeRight+dp(8),left=safeLeft+dp(8);
+        int menuLeft=rootWidth-right-menuWidth;
+        toolGlass.setPointer(BrowserChromePolicy.toolPointer(menuLeft,anchor.getLeft(),anchor.getWidth(),left,rootWidth-left-right),dp(10));
+    }
+    private void openToolPopup(String page,View source){
+        if(closed||!toolsExpanded||!browsing()||immersive()||toolBubble==null)return;
+        if(page.equals(toolPage)){closeToolPopup(true);return;}
+        boolean alreadyOpen=toolPage!=null;
+        if(vrSetupPanel!=null){vrSetupPanel.dispose();vrSetupPanel=null;}
+        bookmarkList=null;toolContent.removeAllViews();toolPage=page;
+        toolOrigin=BrowserChromeMotion.origin(source);
+        toolTitle.setText("vr".equals(page)?"VR-Einrichtung":"Lesezeichen");
+        toolDismiss.setContentDescription(toolTitle.getText()+" schließen");
+        if("bookmarks".equals(page))buildBookmarkPanel();
+        else if(vr!=null){
+            Button exit=button("VR beenden",true);exit.setOnClickListener(v->{closeToolPopup(false);setToolsExpanded(false);stopVr(true);});
+            toolContent.addView(exit,new LinearLayout.LayoutParams(-1,dp(50)));
+        }else{
+            vrSetupPanel=new VrSetupPanel(this,dark,true,()->closeToolPopup(true),()->{
+                closeToolPopup(false);setToolsExpanded(false);startVr();
+            });
+            toolContent.addView(vrSetupPanel,new LinearLayout.LayoutParams(-1,-1));
+        }
+        cancelTabSlide();cancelWebContext();address.clearFocus();
+        if(vr==null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
+        else if(vr.isReady())vr.showKeyboard(false);
+        appRoot.requestFocus();
+        toolScrim.setVisibility(View.VISIBLE);
+        toolBubble.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        browserPanel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(alreadyOpen)chromeMotion.reveal(toolBubble,toolOrigin,animateChrome());
+        else chromeMotion.unfold(toolBubble,true,toolOrigin,animateChrome());
+        applyEdgeLayout();refreshOverlayOpacity();
+    }
+    private void closeToolPopup(boolean animate){
+        if(toolPage==null)return;
+        Button anchor="vr".equals(toolPage)?vrMode:bookmarkButton;
+        toolPage=null;
+        if(vrSetupPanel!=null){vrSetupPanel.dispose();vrSetupPanel=null;}
+        bookmarkList=null;
+        if(toolContent.hasFocus()&&vr==null){
+            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(toolContent.getWindowToken(),0);
+            toolContent.clearFocus();appRoot.requestFocus();
+        }
+        toolScrim.setVisibility(View.GONE);
+        toolBubble.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(!notchOpen())browserPanel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        android.graphics.PointF from=BrowserChromeMotion.origin(anchor);
+        chromeMotion.unfold(toolBubble,false,from!=null?from:toolOrigin,animate&&animateChrome());
+        handler.postDelayed(()->{if(toolPage==null)toolContent.removeAllViews();},180);
+        refreshOverlayOpacity();
+    }
+
     private void buildNotchPopup(){
         notchScrim=new View(this);notchScrim.setElevation(dp(1.5f));
         notchScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2126,7 +2235,7 @@ public class MainActivity extends Activity {
     }
     private void refreshOverlayOpacity(){
         float c=toolsExpanded||notchOpen()?1f:0f;
-        float lib=notchOpen()?1f:0f;
+        float lib=notchOpen()||toolPage!=null?1f:0f;
         if(animateChrome()&&chromeTarget==c&&notchTarget==lib)return;
         chromeTarget=c;notchTarget=lib;
         if(overlayOpacityAnimator!=null){overlayOpacityAnimator.cancel();overlayOpacityAnimator=null;}
@@ -2156,6 +2265,7 @@ public class MainActivity extends Activity {
         float tileOpacity=BrowserChromePolicy.browserTileAlpha(library);
         for(View tile:new View[]{historyTile,addressTile,actionsTile})
             if(tile!=null)tile.setAlpha(tileOpacity);
+        if(menuLower!=null)menuLower.setAlpha(tileOpacity);
         float notchOpacity=BrowserChromePolicy.inactiveControlAlpha(library);
         for(View shortcut:new View[]{blockedLabel,mediaCounter})
             if(shortcut!=null)shortcut.setAlpha(notchOpacity);
@@ -2486,14 +2596,7 @@ public class MainActivity extends Activity {
         boolean saved=valid&&bookmarks.contains(activeTab.page);
         setIcon(bookmarkButton,saved?"bookmark-filled":"bookmark",saved?ACCENT:TEXT,23,false);
         bookmarkButton.setSelected(saved);
-        bookmarkButton.setContentDescription((saved?"Lesezeichen bearbeiten":"Lesezeichen hinzufügen")+"; lange drücken für die Liste ("+bookmarks.size()+")");
-    }
-    private void toggleBookmark(){
-        nativeDialogMode();
-        if(activeTab==null||!MediaClassifier.https(activeTab.page)){showBookmarks();return;}
-        String url=activeTab.page;
-        Bookmarks.Entry saved=bookmarks.get(url);
-        editBookmark(url,saved==null?activeTab.title:saved.title,saved!=null,null);
+        bookmarkButton.setContentDescription("Lesezeichen ("+bookmarks.size()+")"+(saved?"; aktuelle Seite gespeichert":""));
     }
     private void editBookmark(String url,String title,boolean existing,Runnable after){
         nativeDialogMode();
@@ -2514,19 +2617,18 @@ public class MainActivity extends Activity {
             saveBookmarks();dialog.dismiss();if(after!=null)after.run();
         });
     }
-    private void showBookmarks(){showBookmarks(null);}
-    private void showBookmarks(View source){
-        if(closed)return;
-        android.graphics.PointF from=BrowserChromeMotion.origin(source);
-        boolean motion=animateChrome()&&from!=null&&ValueAnimator.areAnimatorsEnabled();
-        setToolsExpanded(false);nativeDialogMode();
-        final Dialog dialog=new Dialog(this);dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout body=vertical();body.setPadding(dp(14),dp(12),dp(14),dp(8));body.setBackground(panelBackground());
-        LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("Lesezeichen",24,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
-        Button close=iconButton("close","Lesezeichen schließen",23);close.setOnClickListener(v->dialog.dismiss());header.addView(close,new LinearLayout.LayoutParams(dp(44),dp(48)));body.addView(header);
+    private void updateCurrentBookmarkAction(Button current){
+        boolean valid=activeTab!=null&&MediaClassifier.https(activeTab.page);
+        current.setEnabled(valid);
+        current.setText(valid&&bookmarks.contains(activeTab.page)?"Aktuelles Lesezeichen bearbeiten":"Aktuelle Seite speichern");
+    }
+    private void buildBookmarkPanel(){
+        LinearLayout body=toolContent;
+        Button current=button("Aktuelle Seite speichern",false);
+        updateCurrentBookmarkAction(current);
+        body.addView(current,new LinearLayout.LayoutParams(-1,dp(42)));
         EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Lesezeichen suchen");query.setTextSize(14);query.setPadding(dp(12),0,dp(12),0);query.setBackground(shape(CARD,BORDER,12));body.addView(query,new LinearLayout.LayoutParams(-1,dp(45)));
-        ListView list=new ListView(this);list.setDividerHeight(dp(1));
+        ListView list=bookmarkList=new ListView(this);list.setDividerHeight(dp(1));
         TextView empty=text("Keine Lesezeichen",14,MUTED,false);empty.setGravity(Gravity.CENTER);body.addView(empty);
         body.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setEmptyView(empty);
@@ -2544,34 +2646,35 @@ public class MainActivity extends Activity {
                 Bookmarks.Entry e=filtered.get(p);LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(3),dp(12),dp(3),dp(12));
                 ImageView glyph=new ImageView(MainActivity.this);glyph.setImageDrawable(new UiIcon("bookmark",MUTED,dp(24)));glyph.setScaleType(ImageView.ScaleType.CENTER);glyph.setBackground(shape(CARD,0,9));row.addView(glyph,new LinearLayout.LayoutParams(dp(42),dp(42)));
                 LinearLayout details=vertical();details.setPadding(dp(12),0,dp(4),0);details.addView(text(e.title,15,TEXT,true));details.addView(text(e.url,12,MUTED,false));row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-                Button options=button("⋮",false);options.setTextSize(20);options.setContentDescription("Lesezeichenoptionen");options.setOnClickListener(v->new AlertDialog.Builder(MainActivity.this).setTitle(e.title)
-                    .setItems(new String[]{"In neuem Tab öffnen","Bearbeiten / entfernen"},(d,which)->{if(which==0){if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}dialog.dismiss();openTab(e.url);}else editBookmark(e.url,e.title,true,this::refresh);}).show());
-                row.addView(options,new LinearLayout.LayoutParams(dp(36),dp(42)));row.setOnClickListener(v->{dialog.dismiss();navigateTo(e.url);});return row;
+                Button options=button("⋮",false);options.setTextSize(20);options.setFocusable(false);options.setContentDescription("Lesezeichenoptionen");options.setOnClickListener(v->{nativeDialogMode();new AlertDialog.Builder(MainActivity.this).setTitle(e.title)
+                    .setItems(new String[]{"In neuem Tab öffnen","Bearbeiten / entfernen"},(d,which)->{if(which==0){if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}closeToolPopup(false);setToolsExpanded(false);openTab(e.url);}else editBookmark(e.url,e.title,true,()->{refresh();updateCurrentBookmarkAction(current);});}).show();});
+                row.addView(options,new LinearLayout.LayoutParams(dp(36),dp(42)));row.setOnClickListener(v->{closeToolPopup(false);setToolsExpanded(false);navigateTo(e.url);});return row;
             }
         }
         BookmarkAdapter adapter=new BookmarkAdapter();list.setAdapter(adapter);adapter.refresh();
+        current.setOnClickListener(v->{
+            if(activeTab==null||!MediaClassifier.https(activeTab.page))return;
+            String url=activeTab.page;Bookmarks.Entry saved=bookmarks.get(url);
+            editBookmark(url,saved==null?activeTab.title:saved.title,saved!=null,()->{adapter.refresh();updateCurrentBookmarkAction(current);});
+        });
         query.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){adapter.refresh();}
             public void afterTextChanged(android.text.Editable s){}
         });
-        dialog.setContentView(body);
         list.setOnItemClickListener((parent,row,p,id)->{
             Bookmarks.Entry e=(Bookmarks.Entry)adapter.getItem(p);
-            dialog.dismiss();navigateTo(e.url);
+            closeToolPopup(false);setToolsExpanded(false);navigateTo(e.url);
         });
         list.setOnItemLongClickListener((parent,row,p,id)->{
             Bookmarks.Entry e=(Bookmarks.Entry)adapter.getItem(p);
-            new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"In neuem Tab öffnen","Bearbeiten / entfernen"},(d,which)->{
+            nativeDialogMode();new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"In neuem Tab öffnen","Bearbeiten / entfernen"},(d,which)->{
                 if(which==0){
                     if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
-                    dialog.dismiss();openTab(e.url);
-                }else editBookmark(e.url,e.title,true,adapter::refresh);
+                    closeToolPopup(false);setToolsExpanded(false);openTab(e.url);
+                }else editBookmark(e.url,e.title,true,()->{adapter.refresh();updateCurrentBookmarkAction(current);});
             }).show();return true;
         });
-        if(motion&&dialog.getWindow()!=null)dialog.getWindow().setWindowAnimations(0);
-        dialog.show();dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        chromeMotion.reveal(dialog.getWindow().getDecorView().findViewById(android.R.id.content),from,motion);
     }
 
     private void confirmDownload(String url,String disposition,String mime,long length){
@@ -2824,6 +2927,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==VR_SETUP_REQUEST){startVrAfterSetup=result==RESULT_OK;return;}
+        if(vrSetupPanel!=null&&vrSetupPanel.handleResult(request,result,data))return;
         if(request!=LOCAL_VIDEO_REQUEST||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();if(!"content".equals(uri.getScheme())){toast("Videodatei nicht unterstützt.");return;}
         try{
@@ -2944,10 +3048,11 @@ public class MainActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
     @Override protected void onPause(){paused=true;nativeStatusAnimation=null;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
-        if(floatingTools!=null)setToolsExpanded(false);
+        if(floatingTools!=null&&(vrSetupPanel==null||!vrSetupPanel.externalPending()))setToolsExpanded(false);
         for(View panel:new View[]{browserPanel,playerPanel})chromeMotion.resetReveal(panel);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null)video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if(downloadsVisible())downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}else restoreVideoPosition();}
     @Override public void onBackPressed(){
+        if(toolPage!=null){closeToolPopup(true);return;}
         if(vr!=null){stopVr(true);return;}
         browserBack(true);
     }
@@ -2955,6 +3060,7 @@ public class MainActivity extends Activity {
         if(customView!=null){exitFullscreen();return;}
         if(playerFullscreen){setPlayerFullscreen(false);return;}
         if(overviewVisible()){hideTabOverview();return;}
+        if(toolPage!=null){closeToolPopup(true);return;}
         if(toolsExpanded){setToolsExpanded(false);return;}
         if(protectionOpen&&grantedOpen){closeGrantedOverlay(true);return;}
         if(notchOpen()){closeNotchPopup();return;}
@@ -2964,7 +3070,7 @@ public class MainActivity extends Activity {
         if(leaveApp)super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
+        closed=true;if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
