@@ -109,9 +109,13 @@ public class MainActivity extends Activity {
         if(overviewVisible()&&tabGrid!=null&&tabGrid.getParent() instanceof ScrollView){
             ScrollView scroll=(ScrollView)tabGrid.getParent();scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));return true;
         }
-        if(protectionOpen&&protectionList!=null){
-            int step=VrScrollPolicy.step(direction,protectionList.getHeight());
-            if(step!=0&&protectionList.getChildCount()>0&&protectionList.canScrollVertically(direction))protectionList.scrollListBy(step);
+        if(protectionOpen){
+            if(navigationLogOpen&&protectionList!=null){
+                int step=VrScrollPolicy.step(direction,protectionList.getHeight());
+                if(step!=0&&protectionList.getChildCount()>0&&protectionList.canScrollVertically(direction))protectionList.scrollListBy(step);
+            }else if(protectionHome!=null){
+                protectionHome.smoothScrollBy(0,VrScrollPolicy.step(direction,protectionHome.getHeight()));
+            }
             return true;
         }
         if(downloadsVisible()&&downloadsList!=null){
@@ -402,7 +406,7 @@ public class MainActivity extends Activity {
         boolean showCounters=BrowserChromePolicy.showCounters(playing,browsing(),overviewVisible(),chromeCollapsed)
             &&(vr!=null||!nativeOverlay);
         chromeMotion.visible(floatingStatus,showCounters,0,animate);
-        if(blockedLabel!=null)blockedLabel.setClickable(showCounters);
+        if(blockedLabel!=null){blockedLabel.setClickable(showCounters);blockedLabel.setLongClickable(showCounters);}
         if(mediaCounter!=null)mediaCounter.setClickable(showCounters);
         applyStatusInsets(playing);
     }
@@ -445,8 +449,11 @@ public class MainActivity extends Activity {
     private GlassDrawable chromeGlass, historyGlass, actionsGlass;
     private LinearLayout historyTile, addressTile, actionsTile;
     private LinearLayout playerDock,notchBubble,mediaLibrary,protectionPage;
-    private Button notchDismiss;
+    private Button notchDismiss,notchBack;
     private ListView protectionList;
+    private ScrollView protectionHome;
+    private LinearLayout navigationLogPage;
+    private boolean navigationLogOpen;
     private FrameLayout libraryPages;
     private View notchScrim;
     private FocusSegment librarySelector;
@@ -458,7 +465,6 @@ public class MainActivity extends Activity {
     private ValueAnimator overlayOpacityAnimator;
     private float chromeDim,notchDim,chromeTarget=-1,notchTarget=-1;
     private LinearLayout floatingStatus;
-    private Button quickProtection,quickNetwork;
     private void initPalette(){
         pageDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
             ==android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -481,11 +487,11 @@ public class MainActivity extends Activity {
     private final Bookmarks bookmarks=new Bookmarks();
     private final SiteExceptions exceptions=new SiteExceptions();
     private static final NetworkBlocker NETWORK=BlocklistUpdater.POLICY;
-    private Button blocklistButton,blocklistUpdateButton;
+    private Button blocklistUpdateButton;
     private TextView blocklistStatus;
     private AlertDialog blocklistDialog;
     private Switch networkSwitch;
-    private Button networkLogButton;
+    private Button navigationLogButton,networkLogButton;
     private Button bookmarkButton;
     private final class BrowserTab {
         WebView view;
@@ -512,7 +518,6 @@ public class MainActivity extends Activity {
     private float slideDx;
     private Switch protectionSwitch, internalSwitch, overlaySwitch;
     private boolean bindingProtection;
-    private TextView protectionCount;
     private LinearLayout browserPanel, mediaPanel, playerPanel, downloadsPanel, results, toolsPanel;
     private EditText address;
     private TextView mediaSummary, playerTitle, playerStatus;
@@ -730,11 +735,6 @@ public class MainActivity extends Activity {
         else b.setCompoundDrawables(d,null,null,null);
         b.setCompoundDrawablePadding(dp(3));b.setGravity(Gravity.CENTER);
     }
-    private void setQuickToggle(Button b,String icon,String title,boolean enabled){
-        b.setSelected(enabled);setIcon(b,icon,enabled?ACCENT:TEXT,23,false);
-        b.setContentDescription(title+(enabled?", an":", aus"));
-        if(Build.VERSION.SDK_INT>=30)b.setStateDescription(enabled?"An":"Aus");
-    }
     private int statusButtonWidth(Button b){
         return Math.max(dp(46),(int)Math.ceil(b.getPaint().measureText(b.getText().toString()))+dp(32));
     }
@@ -803,6 +803,7 @@ public class MainActivity extends Activity {
         status.setMargins(dp(8),dp(6),dp(8),0);content.addView(floatingStatus,status);
         blockedLabel=statusButton();
         setIcon(blockedLabel,"shield",ACCENT,14,false);blockedLabel.setOnClickListener(v->{if(protectionOpen)closeNotchPopup();else if(activeTab!=null)showLog(activeTab);});
+        blockedLabel.setOnLongClickListener(v->{toggleSiteProtection();return true;});
         floatingStatus.addView(blockedLabel,new LinearLayout.LayoutParams(-2,-1));
         statusCameraGap=new View(this);statusCameraGap.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         floatingStatus.addView(statusCameraGap,new LinearLayout.LayoutParams(0,-1));
@@ -812,7 +813,7 @@ public class MainActivity extends Activity {
 
         floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(6));
         floatingTools.setClipToPadding(false);
-        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(288),-2,Gravity.BOTTOM|Gravity.RIGHT);
+        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(178),-2,Gravity.BOTTOM|Gravity.RIGHT);
         content.addView(floatingTools,fp);
         toolsPanel=vertical();toolsPanel.setClipChildren(false);toolsPanel.setClipToPadding(false);
         int tint=LiquidPalette.materialTint(CARD,CARD,BG,dark,true);
@@ -826,19 +827,10 @@ public class MainActivity extends Activity {
         });
         Button vrMode=iconButton("vr","VR-Modus",23);
         vrMode.setOnClickListener(v->toggleVr(v));
-        quickProtection=iconButton("shield","Seitenschutz",23);
-        quickNetwork=iconButton("filter","Werbe-/Trackingfilter",23);
         Button security=iconButton("shield-center","Schutzcenter",23);
         bookmarkButton=iconButton("bookmark","Lesezeichen hinzufügen; lange drücken für die Liste",23);
-        for(Button button:new Button[]{quickProtection,quickNetwork,security,vrMode,bookmarkButton})
+        for(Button button:new Button[]{security,vrMode,bookmarkButton})
             menuLower.addView(button,new LinearLayout.LayoutParams(0,-1,1));
-        quickProtection.setOnClickListener(v->{
-            if(activeTab==null||activeTab.closed)return;
-            activeTab.guard.setEnabled(!activeTab.guard.enabled(),activeTab.page);activeTab.recovering=false;refreshControls();
-        });
-        quickNetwork.setOnClickListener(v->{
-            NETWORK.setEnabled(!NETWORK.enabled());saveNetworkSettings();updateQuickControls();toast("Seite bei Bedarf neu laden");
-        });
         security.setOnClickListener(v->{if(activeTab!=null)showLog(activeTab);});
         bookmarkButton.setOnClickListener(v->{setToolsExpanded(false);toggleBookmark();});
         bookmarkButton.setOnLongClickListener(v->{showBookmarks(v);return true;});
@@ -846,23 +838,23 @@ public class MainActivity extends Activity {
         menuScroll.setClipToPadding(false);menuScroll.addView(toolsPanel,new ScrollView.LayoutParams(-1,-2));
         floatingTools.addView(menuScroll,new LinearLayout.LayoutParams(-1,-2));
         floatingTools.setVisibility(View.GONE);
-        updateQuickControls();
         setToolsExpanded(false);
     }
     private void layoutToolsMenu(int top,int bottom){
         int available=(appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels)-safeLeft-safeRight;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)floatingTools.getLayoutParams();
-        int width=BrowserChromePolicy.menuWidth(available,dp(288),dp(8));
+        int width=BrowserChromePolicy.menuWidth(available,dp(178),dp(8));
         if(lp.width!=width){lp.width=width;floatingTools.setLayoutParams(lp);}
         // Lower tip sits immediately above the toolbar, with the same right margin.
         margins(floatingTools,safeLeft+dp(8),top+dp(4),safeRight+dp(8),bottom+dp(64));
     }
-    private void updateQuickControls(){
-        if(quickProtection==null||quickNetwork==null)return;
-        boolean enabled=activeTab!=null&&activeTab.guard.enabled(),network=NETWORK.enabled();
-        quickProtection.setEnabled(activeTab!=null&&!activeTab.closed);
-        setQuickToggle(quickProtection,enabled?"shield":"shield-off","Seitenschutz",enabled);
-        setQuickToggle(quickNetwork,network?"filter-on":"filter","Werbe-/Trackingfilter",network);
+    private void toggleSiteProtection(){
+        BrowserTab tab=activeTab;
+        if(tab==null||tab.closed)return;
+        boolean enabled=!tab.guard.enabled();
+        tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;
+        refreshControls();
+        toast(enabled?"Seitenschutz aktiviert":"Seitenschutz deaktiviert");
     }
     private void setToolsExpanded(boolean enabled){
         if(toolsPanel==null)return;
@@ -876,7 +868,7 @@ public class MainActivity extends Activity {
             if(menuLowerGlass!=null)menuLowerGlass.setBackdrop(null);
             chromeMotion.unfold(floatingTools,false,from,animateChrome());return;
         }
-        collapseChrome(false);updateQuickControls();refreshBookmarkButton();floatingTools.bringToFront();
+        collapseChrome(false);refreshBookmarkButton();floatingTools.bringToFront();
         chromeMotion.unfold(floatingTools,true,from,animateChrome());requestGlassRefresh();
     }
     private void refreshChromeTint(){
@@ -1298,8 +1290,9 @@ public class MainActivity extends Activity {
     private void refreshControls(){
         if(activeTab==null)return;
         BrowserTab tab=activeTab;
-        blockedLabel.setText(String.valueOf(tab.log.count()));
-        blockedLabel.setContentDescription("Schutzcenter, "+tab.log.count()+" Navigationsversuche");
+        blockedLabel.setText(String.valueOf(tab.log.blockedCount()));
+        blockedLabel.setContentDescription("Schutzcenter, "+tab.log.blockedCount()+" blockierte Seitenwechsel; lange drücken: Seitenschutz "+(tab.guard.enabled()?"deaktivieren":"aktivieren"));
+        if(Build.VERSION.SDK_INT>=30)blockedLabel.setStateDescription(tab.guard.enabled()?"Seitenschutz an":"Seitenschutz aus");
         setIcon(blockedLabel,tab.guard.enabled()?"shield":"shield-off",tab.guard.enabled()?ACCENT:MUTED,14,false);
         mediaCounter.setText(String.valueOf(tab.items.size()));
         layoutStatusIsland();
@@ -1307,7 +1300,7 @@ public class MainActivity extends Activity {
         setIcon(mediaCounter,"film",TEXT,14,false);
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
         back.setAlpha(back.isEnabled()?1f:.38f);forward.setAlpha(forward.isEnabled()?1f:.38f);
-        refreshProtectionSwitches(tab);refreshBookmarkButton();updateQuickControls();refreshChromeTint();
+        refreshProtectionSwitches(tab);refreshBookmarkButton();refreshChromeTint();
     }
 
     private void cancelWebContext(){
@@ -1545,7 +1538,7 @@ public class MainActivity extends Activity {
                         tab.log.identify(entry,url);
                         disposeProbe(probe);
                         if(exceptions.contains(url)&&tab==activeTab&&!paused&&tabs.size()<MAX_TABS){
-                            entry.allowed=true;
+                            tab.log.markAllowed(entry);
                             openTab(url);
                         }
                         refreshLog(tab);
@@ -1610,12 +1603,14 @@ public class MainActivity extends Activity {
         refreshNetworkControls();
     }
     private void refreshNetworkControls(){
-        updateQuickControls();
-        if(networkLogButton!=null)networkLogButton.setText("Netzwerkprotokoll · "+NETWORK.total()+" blockiert  ›");
+        if(networkLogButton!=null){
+            String label="Netzwerkprotokoll • "+NETWORK.total();
+            if(!label.contentEquals(networkLogButton.getText()))networkLogButton.setText(label);
+            networkLogButton.setContentDescription(label+"; lange drücken für Blocklisten-Einstellungen");
+        }
         long when=BlocklistUpdater.updatedAt();
         String date=when>0?new SimpleDateFormat("dd.MM.yy HH:mm",Locale.GERMANY).format(new Date(when)):"App-Stand";
         boolean running=BlocklistUpdater.running(),failed=BlocklistUpdater.failed();
-        if(blocklistButton!=null)blocklistButton.setText("Blocklisten · "+(running?"Aktualisiere…":date)+"  ›");
         if(blocklistStatus!=null){
             String status=NETWORK.hostCount()+" Hosts · "+NETWORK.suffixCount()+" Domainregeln\nLetzte Aktualisierung: "+date;
             if(running)status+="\nAktualisierung läuft …";
@@ -1661,7 +1656,7 @@ public class MainActivity extends Activity {
             NetworkBlocker.Entry e=entries.get(i);
             labels[i]=e.host+"\n"+e.count+" blockiert · "+e.reason+(NETWORK.isAllowed(e.host)?" · Freigegeben":"");
         }
-        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Netzwerkprotokoll · "+NETWORK.total())
+        AlertDialog.Builder builder=new AlertDialog.Builder(this)
             .setNeutralButton("Freigaben",(d,w)->showNetworkExceptions())
             .setNegativeButton("Schließen",null).setPositiveButton("Leeren",(d,w)->{NETWORK.clear();refreshNetworkControls();showNetworkLog();});
         if(entries.isEmpty())builder.setMessage("Keine blockierten Netzwerkanfragen. "+NETWORK.hostCount()+" Hostregeln geladen.");
@@ -1720,7 +1715,9 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Schließen",null).show();
     }
     private void refreshLog(BrowserTab tab){
-        if(loggedTab==tab&&logAdapter!=null){if(protectionCount!=null)protectionCount.setText(tab.log.count()+" Versuche");logAdapter.notifyDataSetChanged();}
+        if(loggedTab!=tab||tab==null)return;
+        if(navigationLogButton!=null)navigationLogButton.setText("Blockierte Seitenwechsel • "+tab.log.blockedCount());
+        if(logAdapter!=null)logAdapter.notifyDataSetChanged();
     }
     private Switch protectionToggle(String title){
         Switch s=new Switch(this);s.setText(title);s.setTextSize(14);s.setTextColor(TEXT);
@@ -1733,11 +1730,15 @@ public class MainActivity extends Activity {
         if(loggedTab!=tab||protectionSwitch==null)return;
         bindingProtection=true;
         protectionSwitch.setChecked(tab.guard.enabled());
-        internalSwitch.setChecked(tab.guard.internalAllowed());internalSwitch.setEnabled(tab.guard.enabled());internalSwitch.setAlpha(tab.guard.enabled()?1f:.45f);
+        internalSwitch.setChecked(tab.guard.internalBlocked());internalSwitch.setEnabled(tab.guard.enabled());internalSwitch.setAlpha(tab.guard.enabled()?1f:.45f);
         overlaySwitch.setChecked(tab.overlayProtection);overlaySwitch.setEnabled(!overlayScript.isEmpty());
-        overlaySwitch.setText("Werbe-Overlays"+(tab.overlayProtection?" · "+tab.hiddenOverlays+" ausgeblendet":""));
+        overlaySwitch.setText("Adblocker (Ausblenden)"+(tab.overlayProtection&&tab.hiddenOverlays>0?" • "+tab.hiddenOverlays:""));
         if(networkSwitch!=null)networkSwitch.setChecked(NETWORK.enabled());
         refreshNetworkControls();
+        if(navigationLogButton!=null){
+            String label="Blockierte Seitenwechsel • "+tab.log.blockedCount();
+            if(!label.contentEquals(navigationLogButton.getText()))navigationLogButton.setText(label);
+        }
         bindingProtection=false;
     }
     private void showLog(BrowserTab tab){
@@ -1747,17 +1748,28 @@ public class MainActivity extends Activity {
         if(libraryOpen){libraryOpen=false;handler.removeCallbacks(downloadPoll);}
         if(protectionOpen)releaseProtection();
         protectionOpen=true;loggedTab=tab;
-        protectionPage.removeAllViews();
-        LinearLayout body=vertical();body.setPadding(dp(2),0,dp(2),dp(4));
+        protectionPage.removeAllViews();navigationLogOpen=false;
+        LinearLayout body=vertical();body.setPadding(dp(2),dp(4),dp(2),dp(4));
+        protectionHome=new ScrollView(this);protectionHome.setFillViewport(false);
+        protectionHome.addView(body,new ScrollView.LayoutParams(-1,-2));
+        protectionPage.addView(protectionHome,new LinearLayout.LayoutParams(-1,0,1));
+        navigationLogButton=button("Blockierte Seitenwechsel • "+tab.log.blockedCount(),false);
+        navigationLogButton.setTextColor(ACCENT);
+        navigationLogButton.setOnClickListener(v->setNavigationLogOpen(true));
+        body.addView(navigationLogButton,new LinearLayout.LayoutParams(-1,dp(42)));
+        networkLogButton=button("Netzwerkprotokoll • "+NETWORK.total(),false);
+        networkLogButton.setTextColor(ACCENT);
+        networkLogButton.setContentDescription("Netzwerkprotokoll; lange drücken für Blocklisten-Einstellungen");
+        networkLogButton.setOnClickListener(v->{nativeDialogMode();showNetworkLog();});
+        networkLogButton.setOnLongClickListener(v->{nativeDialogMode();showBlocklistSettings();return true;});
+        LinearLayout.LayoutParams networkRow=new LinearLayout.LayoutParams(-1,dp(42));networkRow.topMargin=dp(6);body.addView(networkLogButton,networkRow);
+        View divider=new View(this);divider.setBackgroundColor(BORDER);
+        LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMargins(0,dp(12),0,dp(6));body.addView(divider,line);
         protectionSwitch=protectionToggle("Seitenschutz");
-        internalSwitch=protectionToggle("Interne Seitenwechsel");
-        overlaySwitch=protectionToggle("Werbe-Overlays");
-        networkSwitch=protectionToggle("Netzwerkblocker (appweit)");
-        for(Switch s:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(s,new LinearLayout.LayoutParams(-1,dp(43)));
-        networkLogButton=button("",false);networkLogButton.setTextSize(12);networkLogButton.setTextColor(ACCENT);
-        networkLogButton.setOnClickListener(v->{nativeDialogMode();showNetworkLog();});body.addView(networkLogButton,new LinearLayout.LayoutParams(-1,dp(38)));
-        blocklistButton=button("",false);blocklistButton.setTextSize(12);blocklistButton.setTextColor(ACCENT);
-        blocklistButton.setOnClickListener(v->{nativeDialogMode();showBlocklistSettings();});body.addView(blocklistButton,new LinearLayout.LayoutParams(-1,dp(38)));
+        internalSwitch=protectionToggle("Interne Seitenwechsel blockieren");
+        overlaySwitch=protectionToggle("Adblocker (Ausblenden)");
+        networkSwitch=protectionToggle("Werbe- & Trackingschutz");
+        for(Switch sw:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(sw,new LinearLayout.LayoutParams(-1,dp(45)));
         networkSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
         });
@@ -1765,37 +1777,34 @@ public class MainActivity extends Activity {
             if(bindingProtection||tab.closed)return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;refreshControls();
         });
         internalSwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection||tab.closed)return;tab.guard.setInternalAllowed(enabled,tab.page);tab.recovering=false;refreshControls();
+            if(bindingProtection||tab.closed)return;tab.guard.setInternalBlocked(enabled,tab.page);tab.recovering=false;refreshControls();
         });
         overlaySwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection||tab.closed)return;tab.overlayProtection=enabled;
             if(!enabled)tab.hiddenOverlays=0;refreshProtectionSwitches(tab);scanOverlays(tab);
         });
         refreshProtectionSwitches(tab);
-        View divider=new View(this);divider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMargins(0,dp(8),0,dp(10));body.addView(divider,line);
-        LinearLayout logHeading=horizontal();logHeading.setGravity(Gravity.CENTER_VERTICAL);
-        logHeading.addView(text("Navigationsprotokoll",16,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
-        protectionCount=text(tab.log.count()+" Versuche",12,MUTED,false);logHeading.addView(protectionCount);body.addView(logHeading);
-        final int[] filter={0};LinearLayout filters=horizontal();filters.setPadding(0,dp(8),0,dp(6));
-        Button[] filterButtons={button("Alle",true),button("Blockiert",false),button("Erlaubt",false)};
+        navigationLogPage=vertical();
+        protectionPage.addView(navigationLogPage,new LinearLayout.LayoutParams(-1,0,1));
+        navigationLogPage.setVisibility(View.GONE);
+        LinearLayout logControls=vertical();
+        final int[] filter={1};LinearLayout filters=horizontal();filters.setPadding(0,dp(4),0,dp(6));
+        Button[] filterButtons={button("Alle",false),button("Blockiert",true),button("Erlaubt",false)};
         for(int i=0;i<filterButtons.length;i++){
             final int f=i;Button btn=filterButtons[i];btn.setTextSize(12);btn.setOnClickListener(v->{
                 filter[0]=f;for(int j=0;j<filterButtons.length;j++)styleButton(filterButtons[j],j==f);refreshLog(tab);
             });
             LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(0,dp(36),1);fp.setMargins(dp(2),0,dp(2),0);filters.addView(btn,fp);
         }
-        body.addView(filters);
-        // One scroll surface contains controls and log rows even in small/VR windows.
+        logControls.addView(filters);navigationLogPage.addView(logControls);
         ListView list=protectionList=new ListView(this);list.setDividerHeight(dp(1));
-        list.addHeaderView(body,null,false);
 
         logAdapter=new BaseAdapter(){
             private List<BlockedLog.Entry> entries=filtered();
             private List<BlockedLog.Entry> filtered(){
                 List<BlockedLog.Entry> out=new ArrayList<>();
                 for(BlockedLog.Entry entry:tab.log.snapshot()){
-                    boolean allowed=entry.allowed||exceptions.contains(entry.url);
+                    boolean allowed=entry.allowed();
                     if(filter[0]==0||filter[0]==1&&!allowed||filter[0]==2&&allowed)out.add(entry);
                 }return out;
             }
@@ -1813,23 +1822,23 @@ public class MainActivity extends Activity {
                 BlockedLog.Entry e=entries.get(p);LinearLayout row=vertical();row.setPadding(dp(5),dp(10),dp(5),dp(10));
                 String time=new SimpleDateFormat("HH:mm:ss",Locale.GERMANY).format(new Date(e.time));
                 boolean exempt=exceptions.contains(e.url);
-                String label=exempt?"Entblockt":e.allowed?"Erlaubt":"Blockiert";
-                int color=(exempt||e.allowed)?ACCENT:WARN_TEXT;
+                String label=exempt?"Entblockt":e.allowed()?"Erlaubt":"Blockiert";
+                int color=(exempt||e.allowed())?ACCENT:WARN_TEXT;
                 LinearLayout meta=horizontal();meta.setGravity(Gravity.CENTER_VERTICAL);
                 TextView reason=text(e.reason+" · "+time,12,MUTED,false);meta.addView(reason,new LinearLayout.LayoutParams(0,-2,1));
                 TextView badge=text(label,11,color,true);badge.setPadding(dp(7),dp(3),dp(7),dp(3));badge.setBackground(shape(CARD,0,9));meta.addView(badge);row.addView(meta);
                 row.addView(text(e.url==null?"Zieladresse nicht verfügbar":e.url,13,TEXT,false));
-                if(exempt&&!e.allowed)row.addView(text("Zuvor blockiert",11,MUTED,false));
+                if(exempt&&!e.allowed())row.addView(text("Zuvor blockiert",11,MUTED,false));
                 return row;
             }
         };
-        list.setAdapter(logAdapter);protectionPage.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        list.setAdapter(logAdapter);navigationLogPage.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout actions=horizontal();actions.setPadding(0,dp(7),0,0);
         Button exceptionsButton=button("Freigaben",false);exceptionsButton.setTextColor(ACCENT);exceptionsButton.setOnClickListener(v->{nativeDialogMode();showExceptions();});
         actions.addView(exceptionsButton,new LinearLayout.LayoutParams(0,dp(42),1));
         Button clear=button("Leeren",false);clear.setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(90),dp(42));cp.setMargins(dp(7),0,0,0);actions.addView(clear,cp);
-        protectionPage.addView(actions);
+        navigationLogPage.addView(actions);
         list.setOnItemClickListener((parent,row,pos,id)->{
             Object selected=parent.getItemAtPosition(pos);
             if(!(selected instanceof BlockedLog.Entry)||!protectionOpen||loggedTab!=tab)return;
@@ -1847,9 +1856,23 @@ public class MainActivity extends Activity {
         });
         openNotchPopup(true,alreadyOpen);
     }
+    private void setNavigationLogOpen(boolean open){
+        if(!protectionOpen||navigationLogPage==null||protectionHome==null||navigationLogOpen==open)return;
+        navigationLogOpen=open;
+        protectionHome.setVisibility(open?View.GONE:View.VISIBLE);
+        navigationLogPage.setVisibility(open?View.VISIBLE:View.GONE);
+        notchBack.setVisibility(open?View.VISIBLE:View.GONE);
+        if(open){refreshLog(loggedTab);protectionList.setSelection(0);}
+        View page=open?navigationLogPage:protectionHome;
+        page.animate().cancel();page.setAlpha(1f);
+        if(animateChrome()&&ValueAnimator.areAnimatorsEnabled()){
+            page.setAlpha(.7f);page.animate().alpha(1f).setDuration(150).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+    }
     private void releaseProtection(){
-        protectionOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
-        internalSwitch=null;overlaySwitch=null;networkSwitch=null;networkLogButton=null;blocklistButton=null;protectionCount=null;protectionList=null;
+        protectionOpen=false;navigationLogOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
+        internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogButton=null;networkLogButton=null;
+        protectionList=null;protectionHome=null;navigationLogPage=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }
 
@@ -1867,7 +1890,12 @@ public class MainActivity extends Activity {
         notchBubble.setPadding(dp(12),dp(16),dp(12),dp(10));
         notchGlass=glass(glassTint(224),28,true,false);notchBubble.setBackground(notchGlass);
         content.addView(notchBubble,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));
-        LinearLayout header=horizontal();header.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
+        notchBack=iconButton("back","Zurück zum Schutzcenter",20);
+        notchBack.setBackground(glass(glassTint(90),19,true,false));
+        notchBack.setOnClickListener(v->setNavigationLogOpen(false));notchBack.setVisibility(View.GONE);
+        header.addView(notchBack,new LinearLayout.LayoutParams(dp(44),dp(36)));
+        header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         notchDismiss=iconButton("close","Ansicht schließen",20);
         notchDismiss.setBackground(glass(glassTint(90),19,true,false));notchDismiss.setOnClickListener(v->closeNotchPopup());
         header.addView(notchDismiss,new LinearLayout.LayoutParams(dp(44),dp(36)));
@@ -1908,6 +1936,7 @@ public class MainActivity extends Activity {
         notchLeft=left;
         notchOrigin=BrowserChromeMotion.origin(left?blockedLabel:mediaCounter);
         notchDismiss.setContentDescription(left?"Schutzcenter schließen":"Medien und Downloads schließen");
+        notchBack.setVisibility(left&&navigationLogOpen?View.VISIBLE:View.GONE);
         mediaLibrary.setVisibility(left?View.GONE:View.VISIBLE);
         protectionPage.setVisibility(left?View.VISIBLE:View.GONE);
         setToolsExpanded(false);hideTabOverview();cancelTabSlide();cancelWebContext();
@@ -1991,9 +2020,15 @@ public class MainActivity extends Activity {
         // icons and contours recede together without changing their hit targets.
         // Apply this to the children, not the toolbar/status parent, so the
         // independent scroll/native-status visibility animations cannot reset it.
-        float inactive=BrowserChromePolicy.inactiveControlAlpha(library);
-        for(View control:new View[]{historyTile,addressTile,actionsTile,blockedLabel,mediaCounter})
-            if(control!=null)control.setAlpha(inactive);
+        float tileOpacity=BrowserChromePolicy.browserTileAlpha(library);
+        for(View tile:new View[]{historyTile,addressTile,actionsTile})
+            if(tile!=null)tile.setAlpha(tileOpacity);
+        float notchOpacity=BrowserChromePolicy.inactiveControlAlpha(library);
+        for(View shortcut:new View[]{blockedLabel,mediaCounter})
+            if(shortcut!=null)shortcut.setAlpha(notchOpacity);
+        // Only the actual webpage fades towards its reserved page background;
+        // the status gradient, clock, battery and active bubble remain separate.
+        if(webContainer!=null)webContainer.setAlpha(BrowserChromePolicy.browserContentAlpha(library));
     }
     private void buildMedia(){
         mediaPanel=vertical();mediaPanel.setPadding(dp(2),0,dp(2),0);
@@ -2749,6 +2784,7 @@ public class MainActivity extends Activity {
         if(playerFullscreen){setPlayerFullscreen(false);return;}
         if(overviewVisible()){hideTabOverview();return;}
         if(toolsExpanded){setToolsExpanded(false);return;}
+        if(protectionOpen&&navigationLogOpen){setNavigationLogOpen(false);return;}
         if(notchOpen()){closeNotchPopup();return;}
         if(!browsing()){closePlayer();return;}
         if(web!=null&&web.canGoBack()){stepHistory(-1);return;}
