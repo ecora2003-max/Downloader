@@ -282,3 +282,10 @@ einen breiteren und höheren Viewport. Leinwandformat (16:10), Brillenprofil,
 Linsenkorrektur, Blicksteuerung und reguläre 2D-Oberfläche bleiben unverändert.
 Bei einer abgelehnten größeren Display-Allokation bleibt die alte Auflösung
 als sicherer Rückfall erhalten.
+
+### 1.8.4: Feinere VR-Scrollschritte
+
+VR-Scrolltasten bewegen Browser, Listen und Einstellungen um ungefähr 20 %
+der jeweils sichtbaren Höhe. Der Browser animiert den begrenzten Schritt
+ohne PageUp/PageDown-Sprünge; verschachtelte DOM-Container nutzen dieselbe
+Schrittweite.
