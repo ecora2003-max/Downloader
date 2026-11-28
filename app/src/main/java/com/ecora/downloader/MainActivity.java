@@ -150,30 +150,60 @@ public class MainActivity extends Activity {
         list.scrollListBy(step);return true;
     }
     private long vrWebScrollSerial;
+    private ValueAnimator vrWebScrollAnimator;
     private boolean vrScrollCurrent(VrSession session,BrowserTab tab,int generation,long serial){
         return !closed&&!paused&&vr==session&&session.isReady()&&browsing()&&!overviewVisible()
             &&!toolsExpanded&&!notchOpen()&&!immersive()&&activeTab==tab&&!tab.closed&&tab.generation==generation
             &&serial==vrWebScrollSerial&&tab.view.isShown();
     }
+    private void cancelVrWebScroll(){
+        ++vrWebScrollSerial;
+        if(vrWebScrollAnimator!=null){
+            ValueAnimator previous=vrWebScrollAnimator;vrWebScrollAnimator=null;previous.cancel();
+        }
+    }
     private void scrollVrWeb(BrowserTab tab,int direction){
+        cancelVrWebScroll();
         final VrSession session=vr;
         final int generation=tab.generation;
-        final long serial=++vrWebScrollSerial;
+        final long serial=vrWebScrollSerial;
         final WebView view=tab.view;
-        int before=view.getScrollY();
-        // pageDown/pageUp use Chromium's own scroll range and scrolling animation.
-        boolean nativeScroll=direction>0?view.pageDown(false):view.pageUp(false);
-        if(!nativeScroll){
+        final int step=VrScrollPolicy.step(direction,view.getHeight());
+        if(step==0||!vrScrollCurrent(session,tab,generation,serial))return;
+        final int before=view.getScrollY();
+        final Runnable fallback=()->{
             if(vrScrollCurrent(session,tab,generation,serial))
                 view.evaluateJavascript(VrScrollPolicy.webFallback(direction),null);
-        }else{
-            // Some WebViews report success before their reparented surface actually scrolls.
-            // Only fall back if the current tab's position has not changed and no newer command exists.
-            handler.postDelayed(()->{
-                if(vrScrollCurrent(session,tab,generation,serial)&&view.getScrollY()==before)
-                    view.evaluateJavascript(VrScrollPolicy.webFallback(direction),null);
-            },380);
+        };
+        if(!view.canScrollVertically(Integer.signum(direction))){fallback.run();return;}
+        // A reparented WebView can report its scroll offset a little later.
+        // Don't issue a second step unless the first really did not move.
+        final Runnable fallbackIfUnmoved=()->handler.postDelayed(()->{
+            if(vrScrollCurrent(session,tab,generation,serial)&&view.getScrollY()==before)fallback.run();
+        },100);
+        if(!ValueAnimator.areAnimatorsEnabled()){
+            view.scrollBy(0,step);
+            if(view.getScrollY()==before)fallbackIfUnmoved.run();
+            return;
         }
+        // pageUp/pageDown move almost an entire viewport. Animate only one fifth,
+        // with no fling, and fall back to the same small DOM step for nested scrollers.
+        ValueAnimator animator=ValueAnimator.ofInt(0,step);vrWebScrollAnimator=animator;
+        animator.setDuration(VrScrollPolicy.ANIMATION_MS);
+        animator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        final int[] applied={0};
+        animator.addUpdateListener(a->{
+            if(!vrScrollCurrent(session,tab,generation,serial)){a.cancel();return;}
+            int offset=(Integer)a.getAnimatedValue(),delta=offset-applied[0];applied[0]=offset;
+            if(delta!=0&&view.canScrollVertically(Integer.signum(delta)))view.scrollBy(0,delta);
+        });
+        animator.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator animation){
+                if(vrWebScrollAnimator==animation)vrWebScrollAnimator=null;
+                if(vrScrollCurrent(session,tab,generation,serial)&&view.getScrollY()==before)fallbackIfUnmoved.run();
+            }
+        });
+        animator.start();
     }
     private static View findVrScrollView(View v){
         if(v==null||v.getVisibility()!=View.VISIBLE)return null;
@@ -183,7 +213,7 @@ public class MainActivity extends Activity {
     }
     private void stopVr(boolean restore){
         VrSession session=vr;if(session==null)return;
-        rememberVideoPosition();vr=null;session.stop();address.setShowSoftInputOnFocus(true);
+        cancelVrWebScroll();rememberVideoPosition();vr=null;session.stop();address.setShowSoftInputOnFocus(true);
         safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=animatedKeyboardBottom=0;lastImmersive=null;
         if(restore&&!closed){setContentView(appRoot);applyEdgeLayout();appRoot.requestApplyInsets();updateSystemBars();appRoot.requestFocus();restoreVideoPosition();updatePlayerControls();}
     }
