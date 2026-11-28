@@ -26,6 +26,12 @@ final class BrowserChromePolicy {
         float center=left?islandLeft+counterWidth*.5f:islandLeft+islandWidth-counterWidth*.5f;
         return pointerTip(center,bubbleLeft,bubbleWidth);
     }
+    static float toolPointer(int menuLeft,int buttonLeft,int buttonWidth,int bubbleLeft,int bubbleWidth){
+        return pointerTip(menuLeft+buttonLeft+buttonWidth*.5f,bubbleLeft,bubbleWidth);
+    }
+    static int diagonalHeadingInset(float glyphCenterY,float glyphCenterX){
+        return Math.max(0,Math.round(glyphCenterY-glyphCenterX));
+    }
     private static float unit(float progress){return Math.max(0,Math.min(1,progress));}
     static int dimChromeAlpha(float progress){return Math.round(255*(1-.42f*unit(progress)));}
     // Preserve the established notch shortcut opacity; keep the bottom tiles a little clearer.
