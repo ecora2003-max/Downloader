@@ -1,4 +1,6 @@
-# Downloader
+# Browsa
+
+Zuvor Downloader; die Paket-ID bleibt für Updates unverändert.
 
 Android-Browser zur Medienanalyse für öffentliche oder selbst betriebene Webseiten, Deutsch, Android 8.0+ (API 26).
 
@@ -105,3 +107,12 @@ Im **Schutzcenter → Blocklisten** stehen der letzte erfolgreiche Aktualisierun
 Die Downloadziele sind fest vorgegeben und verwenden HTTPS mit normaler Zertifikatsprüfung, ohne Weiterleitungen, WebView-Cookies oder Webseitenadressen. Es werden nur die beiden Hostlisten geladen. Größen- und Zeitgrenzen, HTTP-Status, vollständige Antwort, UTF-8, Quellenkennung, Host-Syntax und Mindestanzahl der Einträge werden geprüft. Bei einem auffälligen Rückgang der Anzahl (unter die Hälfte der vorhandenen oder mitgelieferten Liste) wird das Update abgelehnt. Beide Quellen müssen erfolgreich sein; das neue Regelset wird gemeinsam und mit Prüfsummen atomar gespeichert und erst danach aktiviert. Bei Fehlern bleiben die bisherigen Regeln aktiv, bei unlesbarer lokaler Sicherung die mitgelieferten Listen. Die Prüfsummen erkennen lokale Beschädigung, authentifizieren nicht die Aussagen der Quellen. Die Listen bleiben kuratierte Filter und kein vollständiger Schadsoftware-Schutz. Neu sind die normalen Android-Berechtigungen für Netzstatus und Aufgabenplanung über Neustarts, ohne Berechtigungsdialog.
 
 Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Integrität, Aktualisierungsintervalle und Erhalt von Freigaben. Automatische Jobausführung und Live-HTTPS-Abruf benötigen separate Gerätetests.
+
+## 1.4.0 – Liquid Flow (Android, ohne VR)
+- Schlanke, unten schwebende Adress- und Navigationskapsel mit Zurück/Vorwärts, URL, Tab-Zähler und einem einzigen Werkzeug-Symbol. Horizontaler Tab-Wechsel und Pull-to-refresh bleiben erhalten. Der Browserinhalt hat einen eigenen Bereich, damit auch die untersten Seitenlinks erreichbar bleiben.
+- Kleine Schutz-/Medienzähler oben; das scrollbare Glas-Werkzeugmenü öffnet nach oben und bietet Browser, Medien, Downloads, Player, Lesezeichen, schnelle Schalter für Seitenschutz und Netzwerkfilter sowie Zugang zum vollständigen Schutzcenter. VR wird weder angezeigt noch implementiert.
+- Helles und dunkles Material gemäß Android-Systemdesign; dynamische, auf 14 % begrenzte Tönung anhand sicher geparster CSS-Farbangaben der aktuellen Seite. Website-Farben beeinflussen keine Schutzsymbole, URL-Angaben oder Sicherheitsentscheidungen.
+- AGSL-Glanzshader ab API 33 für ausgewählte Glasflächen, ansonsten statische GradientDrawable-/Canvas-Verläufe. Keine permanente Render- oder Screenshot-Schleife, kein echter Hintergrund-Weichzeichner oder physikalisches Refraction-Rendering. Menüs respektieren deaktivierte Systemanimationen.
+- Glaskarten für Tab-Vorschauen, Medien und Downloads, gemeinsame Download-/Medien-Umschaltung. Vorschaubilder ausschließlich abgeschlossener lokaler Video-/Bilddownloads ab API 29 asynchron über Androids ContentResolver, flüchtiger, beschränkter Cache mit Datei-Icon als Rückfall.
+- Bestehende Download-Bestätigung, Dateiöffnen/-abbruch, Kontextmenüs, Tab-Logik, Website-Ausnahmen, WebView-Härtung, Netzwerkfilter und automatische Blocklisten-Aktualisierung bleiben erhalten. Laufende Downloads lassen sich weiterhin abbrechen (kein neuer Pause-Mechanismus).
+- Neue JVM-Prüfung: `tools/LiquidPaletteCheck.java`. Geräteabnahme von Glas-Shadern, Layout, Animationen, Vorschaubildern und Gesten steht aus.

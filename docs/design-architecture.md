@@ -1,4 +1,4 @@
-# Downloader – Designarchitektur 1.0
+# Browsa – Designarchitektur
 
 ## Designsystem
 - Hintergrund #10161D, Karten #1C2630, Akzent #6BE2D0, Warn-/Kandidatenfarbe #F2B66D, Text #ECF6FA, Sekundärtext #9AACB8.
@@ -35,3 +35,23 @@ Das Schutzcenter enthält zusätzlich einen appweiten Netzwerkschalter sowie ein
 
 ## Blocklisten-Updates (1.3.0)
 Im Schutzcenter öffnet der kompakte Blocklisten-Eintrag eine eigene Einstellungsansicht (Zeitpunkt, Status, Anzahl, Automatik, manuell aktualisieren). Der appweite Regelzustand wird zentral im BlocklistUpdater gehalten. Ein persistierter JobScheduler-Job aktualisiert bei verfügbarer Verbindung ungefähr alle 24 Stunden; ein einmaliger Nachholjob wird bei Bedarf am App-Start geplant. Manuelle Aktualisierungen und Hintergrundjobs verwenden denselben mutexartigen AtomicBoolean-Schutz. Beide fest vorgegebenen HTTPS-Quellen werden außerhalb des UI-Threads vollständig und größenbegrenzt geladen, streng validiert und gemeinsam als AtomicFile-Snapshot persistiert. Erst nach erfolgreicher Sicherung und Kontrolle wird das gemeinsame Regelset atomar ersetzt. Fehler beeinflussen weder bestehende Regeln noch Ausnahmen. Es werden keine WebView-Cookies oder Browseradressen an die Listenanbieter übertragen.
+
+## 1.4.0 – Liquid Flow (reine 2D-Android-Oberfläche)
+
+Die 1.0-Layoutfarben werden durch ein eigenes leichtes Glassystem ersetzt; die Sicherheitslogik bleibt unverändert.
+
+### Material und Layout
+- Systemabhängig hell (#E8F1FB, Text #132B43, Akzent #155BB5) oder dunkel (#101B2A, Text #EDF6FF, Akzent #8BC5FF).
+- GlassDrawable: abgerundete Form, fein schimmernde Kante, transparente Tönung und lokale GPU-Highlights. AGSL nur für wenige zentrale UI-Flächen auf API 33+, Canvas-Verläufe als Rückfall bis API 26; keine echte WebView-Hintergrundbrechung.
+- Die URL-Leiste ist eine einzelne unten schwebende Kapsel mit Abstand zum Rand. Sie beansprucht einen schmalen eigenen Bereich, damit keine Webseitelemente dauerhaft verdeckt werden. Seitenschutz- und Medienzähler schweben kompakt oben rechts; das kleine Werkzeug-Symbol öffnet ein eigenständiges scrollbares Glasmenü nach oben.
+- Webseiten-Farbhints sind unvertrauenswürdig. Nur Hex-RGB oder rgb(r,g,b) werden akzeptiert; höchstens 14 % der neutralen Glastönung werden durch den Hint ersetzt. Sicherheitssymbole und Textfarben bleiben unverändert. Asynchrone Hints eines anderen Tabs/Dokuments werden verworfen.
+- Tabübersicht mit ausgewählter Glaskarte und unterer Neuer-Tab-Aktion. Downloads und Medien haben dieselbe Segmentnavigation; lokale Vorschaubilder werden begrenzt und asynchron geladen. Keine externen Vorschaubild-Anfragen.
+- Schnellschalter für Seitenschutz und Netzwerkfilter ändern exakt die bestehenden App-Zustände. Das ausführliche Schutzcenter bleibt vollständig erreichbar. Native Sicherheitsbestätigungen bleiben lesbar und funktionsgleich.
+- Keine VR-Funktion oder VR-Schaltfläche in dieser Version.
+
+### Geräteabnahme
+1. Helles/dunkles Systemdesign; Android 8–12 mit Fallback sowie Android 13+ mit AGSL. Contrast, Vergrößerung, kleine Displays, Querformat.
+2. URL-Eingabe mit Tastatur, Zurück/Vorwärts, Wischwechsel, Pull-to-refresh, Tab-Vorschau und Tab-Anlegen/Schließen. Webseite am unteren Rand muss bedienbar bleiben.
+3. Werkzeuge öffnen/schließen und schnelle Schutzschalter mit Schutzcenter vergleichen. Prüfen, dass Seitenwechsel und Aktualisierungen die Schutzlogik nicht verändern.
+4. Medien und Downloads, Vorschau für lokale Dateien, Anzeige unbekannter/fehlender Vorschaubilder, bestätigter Abbruch, Player und Vollbild.
+5. Bildrate, thermische Last und Systemanimationen. Bei deaktivierten Animationen kein Menü-Fade/Scale.

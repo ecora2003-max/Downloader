@@ -46,9 +46,24 @@ import java.io.ByteArrayInputStream;
 import android.view.ViewGroup;
 
 public class MainActivity extends Activity {
-    private static final int BG = Color.rgb(16,22,29), CARD = Color.rgb(28,38,48),
-            ACCENT = Color.rgb(107,226,208), TEXT = Color.rgb(236,246,250),
-            MUTED = Color.rgb(154,172,184), BORDER = Color.rgb(58,76,89);
+    private int BG,CARD,ACCENT,TEXT,MUTED,BORDER,ON_ACCENT,WARN_TEXT;
+    private boolean dark;
+    private GlassDrawable chromeGlass;
+    private LinearLayout secondaryNav, floatingStatus;
+    private Switch quickProtection,quickNetwork;
+    private boolean bindingQuick;
+    private void initPalette(){
+        dark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            ==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        BG=dark?0xff101b2a:0xffe8f1fb;
+        CARD=dark?0xff20354b:0xfff0f7ff;
+        TEXT=dark?0xffedf6ff:0xff132b43;
+        MUTED=dark?0xffa6bad0:0xff4d657d;
+        BORDER=dark?0xff486783:0xffb9cfe4;
+        ACCENT=dark?0xff8bc5ff:0xff155bb5;
+        ON_ACCENT=dark?0xff0d2137:Color.WHITE;
+        WARN_TEXT=dark?0xffffcf8e:0xff744100;
+    }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final int MAX_TABS = 12, MAX_PROBES = 3;
     private final ArrayList<BrowserTab> tabs = new ArrayList<>();
@@ -77,6 +92,7 @@ public class MainActivity extends Activity {
         String lastReportedUrl="";
         volatile int generation;
         android.graphics.Bitmap preview;
+        int themeHint;
     }
     private FrameLayout appRoot, content, fullscreen, webContainer;
     private LinearLayout floatingTools, tabOverview, tabGrid;
@@ -100,6 +116,14 @@ public class MainActivity extends Activity {
     private final ArrayList<DownloadRow> downloadRows=new ArrayList<>();
     private BaseAdapter downloadAdapter;
     private final ExecutorService downloadReader=Executors.newSingleThreadExecutor();
+    private final ExecutorService thumbnailReader=Executors.newSingleThreadExecutor();
+    private final android.util.LruCache<Long,android.graphics.Bitmap> thumbnails=new android.util.LruCache<>(24);
+    private final android.util.LruCache<Long,Boolean> missingThumbnails=new android.util.LruCache<>(48);
+    private final HashSet<Long> pendingThumbnails=new HashSet<>();
+    private final Runnable refreshThumbnailRows=()->{
+        refreshThumbnailList();
+    };
+
     private boolean queryingDownloads;
     private final Runnable downloadPoll=new Runnable(){
         @Override public void run(){
@@ -177,6 +201,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        initPalette();
         loadBookmarks();loadExceptions();loadNetworkSettings();installNetworkWorkerFilter();
         try (java.io.InputStream input = getAssets().open("overlay_blocker.js");
              java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream()) {
@@ -186,23 +211,26 @@ public class MainActivity extends Activity {
         } catch (java.io.IOException e) { android.util.Log.e("Downloader","Overlay-Script fehlt",e); }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         appRoot = new FrameLayout(this);
-        LinearLayout root=vertical();root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
+        LinearLayout root=vertical();root.setBackground(panelBackground());root.setFocusableInTouchMode(true);
         appRoot.addView(root,new FrameLayout.LayoutParams(-1,-1));setContentView(appRoot);
         fullscreen=new FrameLayout(this);fullscreen.setBackgroundColor(Color.BLACK);
         fullscreen.setVisibility(View.GONE);
 
         SwipeToolbar bar=new SwipeToolbar();
-        bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(4),dp(2),dp(4),dp(2));
-        bar.setBackgroundColor(BG);
+        bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(3),dp(2),dp(3),dp(2));
+        chromeGlass=glass(glassTint(239),28,true,false);
+        bar.setBackground(chromeGlass);bar.setElevation(dp(5));
         back=iconButton("back","Zurück",23);forward=iconButton("forward","Vorwärts",23);
         back.setOnClickListener(v->stepHistory(-1));forward.setOnClickListener(v->stepHistory(1));
-        bar.addView(back,new LinearLayout.LayoutParams(dp(40),dp(48)));
-        bar.addView(forward,new LinearLayout.LayoutParams(dp(40),dp(48)));
+        bar.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        bar.addView(forward,new LinearLayout.LayoutParams(dp(44),dp(48)));
         address=new EditText(this);address.setTextColor(TEXT);address.setHintTextColor(MUTED);
         address.setTextSize(14);address.setSingleLine(true);address.setSelectAllOnFocus(true);
         address.setHint("https://…");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        address.setPadding(dp(12),0,dp(12),0);address.setBackground(shape(CARD,0,24));
+        address.setPadding(dp(10),0,dp(10),0);address.setBackground(glass(glassTint(155),19,false,false));
+        address.setContentDescription("HTTPS-Adresse");
+        address.setOnFocusChangeListener((v,focused)->{if(focused&&toolsExpanded)setToolsExpanded(false);});
         LinearLayout.LayoutParams addrParams=new LinearLayout.LayoutParams(0,dp(40),1);
         addrParams.setMargins(dp(2),0,dp(2),0);bar.addView(address,addrParams);
         address.setOnEditorActionListener((t,a,e)->{
@@ -210,17 +238,26 @@ public class MainActivity extends Activity {
                 (e!=null&&e.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER&&e.getAction()==android.view.KeyEvent.ACTION_DOWN)){navigate();return true;}
             return false;
         });
-        bookmarkButton=iconButton("bookmark","Lesezeichen",23);
-        bookmarkButton.setOnClickListener(v->toggleBookmark());bookmarkButton.setOnLongClickListener(v->{showBookmarks();return true;});
-        bar.addView(bookmarkButton,new LinearLayout.LayoutParams(dp(42),dp(48)));
-        tabCountButton=button("1",false);tabCountButton.setTextSize(15);tabCountButton.setPadding(0,0,0,0);
-        tabCountButton.setBackground(new android.graphics.drawable.InsetDrawable(shape(BG,TEXT,7),dp(8),dp(9),dp(8),dp(9)));
-        tabCountButton.setOnClickListener(v->showTabOverview());bar.addView(tabCountButton,new LinearLayout.LayoutParams(dp(45),dp(48)));
-        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(52)));topToolbar=bar;
+        tabCountButton=button("1",false);tabCountButton.setTextSize(14);tabCountButton.setPadding(0,0,0,0);
+        tabCountButton.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(170),8,false,false),dp(7),dp(8),dp(7),dp(8)));
+        tabCountButton.setOnClickListener(v->showTabOverview());bar.addView(tabCountButton,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        secondaryNav=horizontal();secondaryNav.setGravity(Gravity.CENTER);
+        for(String destination:new String[]{"browser","media","downloads","player"}){
+            String label="browser".equals(destination)?"Browser":"media".equals(destination)?"Medien":"downloads".equals(destination)?"Downloads":"Player";
+            String icon="browser".equals(destination)?"globe":"media".equals(destination)?"film":"downloads".equals(destination)?"download":"play";
+            Button b=iconButton(icon,label,23);b.setOnClickListener(v->show(destination));secondaryNav.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
+        }
+        secondaryNav.setVisibility(View.GONE);bar.addView(secondaryNav,new LinearLayout.LayoutParams(0,dp(48),1));
+        foldButton=iconButton("more","Werkzeuge ausklappen",22);
+        foldButton.setOnClickListener(v->setToolsExpanded(!toolsExpanded));
+        bar.addView(foldButton,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        topToolbar=bar;
 
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout.LayoutParams chrome=new LinearLayout.LayoutParams(-1,dp(54));chrome.setMargins(dp(10),dp(3),dp(10),dp(7));
+        root.addView(bar,chrome);
         buildBrowser();buildFloatingTools();buildMedia();buildPlayer();buildDownloads();
-        floatingTools.bringToFront();
+        floatingStatus.bringToFront();floatingTools.bringToFront();
         buildTabOverview();
         appRoot.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
         root.requestFocus();openTab(null);
@@ -239,7 +276,7 @@ public class MainActivity extends Activity {
     }
     private Button iconButton(String icon,String description,int size){
         Button b=new IconOnlyButton();b.setContentDescription(description);b.setPadding(0,0,0,0);
-        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x226BE2D0),null,shape(CARD,0,18)));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,42)),null,shape(Color.WHITE,0,22)));
         setIcon(b,icon,TEXT,size,false);return b;
     }
     private void setIcon(Button b,String icon,int color,int size,boolean above){
@@ -250,72 +287,131 @@ public class MainActivity extends Activity {
         b.setCompoundDrawablePadding(dp(3));b.setGravity(Gravity.CENTER);
     }
     private void setToolDestination(Button b,String icon,boolean active){
-        b.setTextColor(active?ACCENT:TEXT);b.setBackground(shape(active?0x1836CBB7:Color.TRANSPARENT,0,10));
-        setIcon(b,icon,active?ACCENT:TEXT,24,true);
+        b.setTextColor(active?ACCENT:TEXT);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),
+            active?glass(glassTint(180),14,false,true):null,shape(Color.WHITE,0,14)));
+        setIcon(b,icon,active?ACCENT:TEXT,20,false);b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
+        b.setCompoundDrawablePadding(dp(12));
     }
     private void buildFloatingTools(){
-        floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);
-        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);fp.setMargins(0,0,dp(3),0);
-        content.addView(floatingTools,fp);
-        LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(new android.graphics.drawable.InsetDrawable(shape(0xDD10161D,0,24),0,dp(3),0,dp(9)));
-        foldButton=iconButton("down","Navigation ausklappen",15);
-        foldButton.setOnClickListener(v->setToolsExpanded(!toolsExpanded));
-        pill.addView(foldButton,new LinearLayout.LayoutParams(dp(34),dp(40)));
-        blockedLabel=button("0",false);blockedLabel.setTextSize(11);blockedLabel.setPadding(dp(3),0,dp(3),0);blockedLabel.setBackgroundColor(Color.TRANSPARENT);
-        setIcon(blockedLabel,"shield",ACCENT,14,false);blockedLabel.setOnClickListener(v->{if(activeTab!=null){setToolsExpanded(false);showLog(activeTab);}});
-        pill.addView(blockedLabel,new LinearLayout.LayoutParams(dp(54),dp(40)));
-        mediaCounter=button("0",false);mediaCounter.setTextSize(11);mediaCounter.setPadding(dp(3),0,dp(3),0);mediaCounter.setBackgroundColor(Color.TRANSPARENT);
-        setIcon(mediaCounter,"film",TEXT,14,false);mediaCounter.setOnClickListener(v->{scan();show("media");});
-        pill.addView(mediaCounter,new LinearLayout.LayoutParams(dp(45),dp(40)));
-        floatingTools.addView(pill,new LinearLayout.LayoutParams(-2,dp(40)));
-        toolsPanel=vertical();toolsPanel.setPadding(dp(5),dp(6),dp(5),dp(5));toolsPanel.setBackground(shape(0xF51C2630,BORDER,14));
+        // The browser's two small status shortcuts do not reserve any document height.
+        floatingStatus=horizontal();floatingStatus.setGravity(Gravity.CENTER_VERTICAL);
+        floatingStatus.setBackground(glass(glassTint(235),19,true,false));floatingStatus.setElevation(dp(3));
+        FrameLayout.LayoutParams status=new FrameLayout.LayoutParams(-2,dp(38),Gravity.TOP|Gravity.RIGHT);status.setMargins(0,dp(6),dp(8),0);
+        content.addView(floatingStatus,status);
+        blockedLabel=button("0",false);blockedLabel.setTextSize(11);blockedLabel.setPadding(dp(4),0,dp(4),0);blockedLabel.setBackgroundColor(Color.TRANSPARENT);
+        setIcon(blockedLabel,"shield",ACCENT,15,false);blockedLabel.setOnClickListener(v->{if(activeTab!=null){setToolsExpanded(false);showLog(activeTab);}});
+        floatingStatus.addView(blockedLabel,new LinearLayout.LayoutParams(dp(53),dp(38)));
+        mediaCounter=button("0",false);mediaCounter.setTextSize(11);mediaCounter.setPadding(dp(4),0,dp(4),0);mediaCounter.setBackgroundColor(Color.TRANSPARENT);
+        setIcon(mediaCounter,"film",TEXT,15,false);mediaCounter.setOnClickListener(v->{scan();show("media");});
+        floatingStatus.addView(mediaCounter,new LinearLayout.LayoutParams(dp(51),dp(38)));
+
+        floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(8));
+        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(238),-2,Gravity.BOTTOM|Gravity.RIGHT);
+        fp.setMargins(dp(8),dp(8),dp(12),dp(5));content.addView(floatingTools,fp);
+        toolsPanel=vertical();toolsPanel.setPadding(dp(9),dp(7),dp(9),dp(7));
+        toolsPanel.setBackground(glass(glassTint(245),24,true,false));
         browserTab=button("Browser",false);mediaTab=button("Medien",false);playerTab=button("Player",false);downloadsTab=button("Downloads",false);
-        Button[] buttons={browserTab,mediaTab,playerTab,downloadsTab};
-        String[] icons={"globe","film","play","download"};
-        for(int r=0;r<2;r++){
-            LinearLayout row=horizontal();
-            for(int c=0;c<2;c++){int i=r*2+c;Button b=buttons[i];b.setTextSize(12);b.setPadding(0,dp(8),0,dp(5));
-                setToolDestination(b,icons[i],i==0);row.addView(b,new LinearLayout.LayoutParams(0,dp(65),1));}
-            toolsPanel.addView(row);
+        Button[] buttons={browserTab,mediaTab,downloadsTab,playerTab};
+        String[] icons={"globe","film","download","play"};
+        for(int i=0;i<buttons.length;i++){
+            Button b=buttons[i];b.setTextSize(14);b.setPadding(dp(10),0,dp(10),0);
+            setToolDestination(b,icons[i],i==0);toolsPanel.addView(b,new LinearLayout.LayoutParams(-1,dp(42)));
         }
         browserTab.setOnClickListener(v->show("browser"));
         mediaTab.setOnClickListener(v->{scan();show("media");});
         playerTab.setOnClickListener(v->show("player"));
         downloadsTab.setOnClickListener(v->openDownloads());
-        bookmarkListButton=button("Lesezeichen",false);bookmarkListButton.setTextSize(12);
+        View divider=new View(this);divider.setBackgroundColor(LiquidPalette.withAlpha(BORDER,175));
+        toolsPanel.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+        quickProtection=protectionToggle("Seitenschutz");
+        quickNetwork=protectionToggle("Werbe-/Trackingfilter");quickNetwork.setTextSize(13);
+        toolsPanel.addView(quickProtection,new LinearLayout.LayoutParams(-1,dp(44)));
+        toolsPanel.addView(quickNetwork,new LinearLayout.LayoutParams(-1,dp(44)));
+        quickProtection.setContentDescription("Seitenschutz, externe Navigation und Pop-ups");
+        quickProtection.setOnCheckedChangeListener((v,enabled)->{
+            if(bindingQuick||activeTab==null||activeTab.closed)return;
+            activeTab.guard.setEnabled(enabled,activeTab.page);activeTab.recovering=false;refreshControls();
+        });
+        quickNetwork.setOnCheckedChangeListener((v,enabled)->{
+            if(bindingQuick)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
+        });
+        Button security=button("Schutzcenter",false);setToolDestination(security,"shield",false);
+        security.setOnClickListener(v->{setToolsExpanded(false);if(activeTab!=null)showLog(activeTab);});
+        toolsPanel.addView(security,new LinearLayout.LayoutParams(-1,dp(42)));
+        LinearLayout bookmarksRow=horizontal();bookmarksRow.setGravity(Gravity.CENTER_VERTICAL);
+        bookmarkListButton=button("Lesezeichen",false);
+        setToolDestination(bookmarkListButton,"bookmark",false);
         bookmarkListButton.setOnClickListener(v->{setToolsExpanded(false);showBookmarks();});
-        toolsPanel.addView(bookmarkListButton,new LinearLayout.LayoutParams(-1,dp(36)));
-        LinearLayout.LayoutParams menuParams=new LinearLayout.LayoutParams(dp(202),-2);menuParams.gravity=Gravity.RIGHT;
-        floatingTools.addView(toolsPanel,menuParams);setToolsExpanded(false);
+        bookmarksRow.addView(bookmarkListButton,new LinearLayout.LayoutParams(0,dp(43),1));
+        bookmarkButton=iconButton("bookmark","Lesezeichen hinzufügen",22);
+        bookmarkButton.setOnClickListener(v->{setToolsExpanded(false);toggleBookmark();});
+        bookmarkButton.setOnLongClickListener(v->{setToolsExpanded(false);showBookmarks();return true;});
+        bookmarksRow.addView(bookmarkButton,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        toolsPanel.addView(bookmarksRow);
+        ScrollView menuScroll=new ScrollView(this);menuScroll.setFillViewport(false);menuScroll.setVerticalScrollBarEnabled(false);
+        menuScroll.addView(toolsPanel,new ScrollView.LayoutParams(-1,-2));floatingTools.addView(menuScroll,new LinearLayout.LayoutParams(-1,-2));
+        setToolsExpanded(false);
+    }
+    private void updateQuickControls(){
+        if(quickProtection==null||quickNetwork==null)return;
+        bindingQuick=true;
+        quickProtection.setEnabled(activeTab!=null);quickProtection.setChecked(activeTab!=null&&activeTab.guard.enabled());
+        quickNetwork.setChecked(NETWORK.enabled());
+        bindingQuick=false;
     }
     private void setToolsExpanded(boolean enabled){
-        toolsExpanded=enabled;if(toolsPanel==null)return;
-        toolsPanel.setVisibility(enabled?View.VISIBLE:View.GONE);
-        setIcon(foldButton,enabled?"up":"down",TEXT,15,false);
-        foldButton.setContentDescription(enabled?"Navigation einklappen":"Navigation ausklappen");
+        if(toolsPanel==null)return;
+        toolsExpanded=enabled;floatingTools.animate().cancel();
+        setIcon(foldButton,enabled?"close":"more",TEXT,22,false);
+        foldButton.setContentDescription(enabled?"Werkzeuge einklappen":"Werkzeuge ausklappen");
+        if(!enabled){floatingTools.setVisibility(View.GONE);floatingTools.setAlpha(1f);floatingTools.setScaleX(1f);floatingTools.setScaleY(1f);return;}
+        updateQuickControls();floatingTools.setVisibility(View.VISIBLE);floatingTools.bringToFront();
+        if(ValueAnimator.areAnimatorsEnabled()){
+            floatingTools.setPivotX(floatingTools.getWidth());floatingTools.setPivotY(floatingTools.getHeight());
+            floatingTools.setAlpha(.45f);floatingTools.setScaleX(.94f);floatingTools.setScaleY(.94f);
+            floatingTools.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(175).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        }
+    }
+    private void refreshChromeTint(){
+        if(chromeGlass==null)return;
+        int hint=activeTab==null||activeTab.themeHint==0?CARD:activeTab.themeHint;
+        chromeGlass.updateTint(LiquidPalette.withAlpha(LiquidPalette.chromeTint(CARD,hint),239));
+    }
+    private void readPageTint(BrowserTab tab){
+        if(tab!=activeTab||tab.closed||!MediaClassifier.https(tab.page))return;
+        final int generation=tab.generation;final String page=tab.page;
+        tab.view.evaluateJavascript("(function(){try{const m=document.querySelector('meta[name=theme-color]');return String((m&&m.content)||getComputedStyle(document.body||document.documentElement).backgroundColor).slice(0,80);}catch(e){return '';}})()",value->{
+            if(closed||tab.closed||tab!=activeTab||tab.generation!=generation||!page.equals(tab.page))return;
+            try{Object raw=new JSONTokener(value==null?"null":value).nextValue();
+                tab.themeHint=LiquidPalette.themeHint(raw instanceof String?(String)raw:null,CARD);refreshChromeTint();
+            }catch(JSONException ignored){}
+        });
     }
     private void buildBrowser(){
         browserPanel=vertical();content.addView(browserPanel,new FrameLayout.LayoutParams(-1,-1));
         webContainer=new PullRefreshContainer();browserPanel.addView(webContainer,new LinearLayout.LayoutParams(-1,-1));
         reloadIndicator=new ProgressBar(this);reloadIndicator.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
-        reloadIndicator.setBackground(shape(CARD,0,24));reloadIndicator.setPadding(dp(8),dp(8),dp(8),dp(8));
+        reloadIndicator.setBackground(glass(glassTint(240),24,false,false));reloadIndicator.setPadding(dp(8),dp(8),dp(8),dp(8));
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.TOP|Gravity.CENTER_HORIZONTAL);p.topMargin=dp(5);
         webContainer.addView(reloadIndicator,p);reloadIndicator.setVisibility(View.GONE);
     }
 
     private void buildTabOverview(){
-        tabOverview=vertical();tabOverview.setBackgroundColor(BG);tabOverview.setClickable(true);tabOverview.setPadding(dp(14),dp(10),dp(14),dp(10));
+        tabOverview=vertical();tabOverview.setBackground(panelBackground());tabOverview.setClickable(true);tabOverview.setPadding(dp(14),dp(10),dp(14),dp(10));
         LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(text("Tabs",24,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
         Button add=button("+ Neuer Tab",true);add.setOnClickListener(v->{if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}hideTabOverview();openTab(null);address.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});
-        header.addView(add,new LinearLayout.LayoutParams(-2,dp(42)));
         Button close=iconButton("close","Tab-Übersicht schließen",23);close.setOnClickListener(v->hideTabOverview());
         header.addView(close,new LinearLayout.LayoutParams(dp(46),dp(48)));
         tabOverview.addView(header);
         tabOverviewCount=text("",13,MUTED,false);tabOverviewCount.setPadding(0,dp(6),0,dp(12));tabOverview.addView(tabOverviewCount);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         tabGrid=vertical();scroll.addView(tabGrid,new ScrollView.LayoutParams(-1,-2));tabOverview.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout tabActions=horizontal();tabActions.setGravity(Gravity.CENTER);
+        add.setText("Neuer Tab");add.setTextSize(14);setIcon(add,"plus",ON_ACCENT,19,false);
+        tabActions.addView(add,new LinearLayout.LayoutParams(dp(166),dp(46)));
+        LinearLayout.LayoutParams tabActionParams=new LinearLayout.LayoutParams(-1,dp(56));tabActionParams.topMargin=dp(5);tabOverview.addView(tabActions,tabActionParams);
         appRoot.addView(tabOverview,new FrameLayout.LayoutParams(-1,-1));tabOverview.setVisibility(View.GONE);
     }
     private boolean overviewVisible(){return tabOverview!=null&&tabOverview.getVisibility()==View.VISIBLE;}
@@ -341,7 +437,7 @@ public class MainActivity extends Activity {
     }
     private View tabCard(BrowserTab tab){
         boolean selected=tab==activeTab;
-        LinearLayout card=vertical();card.setPadding(dp(9),dp(6),dp(9),dp(9));card.setBackground(shape(CARD,selected?ACCENT:BORDER,13));
+        LinearLayout card=vertical();card.setPadding(dp(9),dp(6),dp(9),dp(9));card.setBackground(glass(glassTint(250),20,false,selected));card.setElevation(dp(selected?3:1));
         LinearLayout titleRow=horizontal();titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title=text(tabTitle(tab),14,TEXT,true);title.setSingleLine();title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
@@ -350,7 +446,7 @@ public class MainActivity extends Activity {
         String host=Uri.parse(tab.page).getHost();TextView site=text(host==null?"":host,11,MUTED,false);
         site.setSingleLine();site.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(site);
         ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        picture.setBackground(shape(BG,0,8));picture.setClipToOutline(true);
+        picture.setBackground(shape(BG,0,13));picture.setClipToOutline(true);
         if(tab.preview!=null)picture.setImageBitmap(tab.preview);
         else {picture.setImageDrawable(new UiIcon("globe",MUTED,dp(35)));picture.setScaleType(ImageView.ScaleType.CENTER);}
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(145));pp.topMargin=dp(8);card.addView(picture,pp);
@@ -577,7 +673,7 @@ public class MainActivity extends Activity {
         setIcon(mediaCounter,"film",TEXT,14,false);
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
         back.setAlpha(back.isEnabled()?1f:.38f);forward.setAlpha(forward.isEnabled()?1f:.38f);
-        refreshProtectionSwitches(tab);refreshBookmarkButton();
+        refreshProtectionSwitches(tab);refreshBookmarkButton();updateQuickControls();refreshChromeTint();
     }
 
     private void cancelWebContext(){
@@ -658,7 +754,7 @@ public class MainActivity extends Activity {
         webContextDialog=menu;menu.show();
     }
     private WebView createWeb(final BrowserTab tab) {
-        WebView view=new WebView(this);view.setBackgroundColor(BG);
+        WebView view=new WebView(this);view.setBackgroundColor(dark?0xff101b2a:Color.WHITE);
         WebSettings s=view.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -756,7 +852,7 @@ public class MainActivity extends Activity {
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
                 if(tab==activeTab)cancelWebContext();
-                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;
+                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
             }
@@ -773,7 +869,7 @@ public class MainActivity extends Activity {
                 if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
                     tab.guard.finished(url);tab.recovering=false;tab.page=url;
                     if(tab!=activeTab)scanOverlays(tab);
-                    if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();}
+                    if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();readPageTint(tab);}
                 }
                 if(tab==activeTab){hideReloadIndicator();refreshControls();}refreshTabs();
             }
@@ -988,7 +1084,7 @@ public class MainActivity extends Activity {
         Switch s=new Switch(this);s.setText(title);s.setTextSize(14);s.setTextColor(TEXT);
         s.setPadding(dp(2),0,dp(4),0);s.setShowText(false);
         int[][] states={{android.R.attr.state_checked},{}};s.setThumbTintList(new ColorStateList(states,new int[]{ACCENT,MUTED}));
-        s.setTrackTintList(new ColorStateList(states,new int[]{0xAA6BE2D0,0xFF45525D}));
+        s.setTrackTintList(new ColorStateList(states,new int[]{LiquidPalette.withAlpha(ACCENT,142),BORDER}));
         return s;
     }
     private void refreshProtectionSwitches(BrowserTab tab){
@@ -1007,7 +1103,7 @@ public class MainActivity extends Activity {
         loggedTab=tab;
         final Dialog dialog=new Dialog(this);protectionDialog=dialog;
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout body=vertical();body.setPadding(dp(16),dp(8),dp(16),dp(12));body.setBackground(shape(CARD,BORDER,22));
+        LinearLayout body=vertical();body.setPadding(dp(16),dp(8),dp(16),dp(12));body.setBackground(glass(glassTint(255),24,true,false));
         LinearLayout heading=horizontal();heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(text("Schutzcenter",22,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
         Button dismiss=iconButton("close","Schutzcenter schließen",22);dismiss.setOnClickListener(v->dialog.dismiss());
@@ -1072,10 +1168,10 @@ public class MainActivity extends Activity {
                 String time=new SimpleDateFormat("HH:mm:ss",Locale.GERMANY).format(new Date(e.time));
                 boolean exempt=exceptions.contains(e.url);
                 String label=exempt?"Entblockt":e.allowed?"Erlaubt":"Blockiert";
-                int color=(exempt||e.allowed)?ACCENT:0xFFF2B66D;
+                int color=(exempt||e.allowed)?ACCENT:WARN_TEXT;
                 LinearLayout meta=horizontal();meta.setGravity(Gravity.CENTER_VERTICAL);
                 TextView reason=text(e.reason+" · "+time,12,MUTED,false);meta.addView(reason,new LinearLayout.LayoutParams(0,-2,1));
-                TextView badge=text(label,11,color,true);badge.setPadding(dp(7),dp(3),dp(7),dp(3));badge.setBackground(shape(0xFF2A3742,0,9));meta.addView(badge);row.addView(meta);
+                TextView badge=text(label,11,color,true);badge.setPadding(dp(7),dp(3),dp(7),dp(3));badge.setBackground(shape(CARD,0,9));meta.addView(badge);row.addView(meta);
                 row.addView(text(e.url==null?"Zieladresse nicht verfügbar":e.url,13,TEXT,false));
                 if(exempt&&!e.allowed)row.addView(text("Zuvor blockiert",11,MUTED,false));
                 return row;
@@ -1118,9 +1214,9 @@ public class MainActivity extends Activity {
     }
 
     private void buildMedia(){
-        mediaPanel=vertical(); mediaPanel.setPadding(dp(14),dp(42),dp(14),dp(8));
+        mediaPanel=vertical(); mediaPanel.setPadding(dp(14),dp(18),dp(14),dp(8));
         content.addView(mediaPanel,new FrameLayout.LayoutParams(-1,-1));
-        mediaPanel.addView(text("Medien",24,TEXT,true));
+        mediaPanel.addView(text("Medien",26,TEXT,true));mediaPanel.addView(librarySegment(false));
         mediaSummary=text("0 Treffer",13,MUTED,false);mediaPanel.addView(mediaSummary);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         results=vertical();results.setPadding(0,dp(9),0,dp(15));
@@ -1135,7 +1231,7 @@ public class MainActivity extends Activity {
         }
     };
     private void buildPlayer(){
-        playerPanel=vertical();playerPanel.setPadding(dp(12),dp(42),dp(12),dp(12));content.addView(playerPanel,new FrameLayout.LayoutParams(-1,-1));
+        playerPanel=vertical();playerPanel.setPadding(dp(12),dp(18),dp(12),dp(12));content.addView(playerPanel,new FrameLayout.LayoutParams(-1,-1));
         playerTitle=text("Player",24,TEXT,true);playerPanel.addView(playerTitle);
         playerStatus=text("Kein Video ausgewählt",13,MUTED,false);playerStatus.setPadding(0,dp(5),0,dp(12));playerPanel.addView(playerStatus);
         FrameLayout stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
@@ -1146,7 +1242,7 @@ public class MainActivity extends Activity {
         video.setOnErrorListener((mp,what,extra)->{playerReady=false;playerStatus.setText("Datei nicht direkt abspielbar");updatePlayerControls();return true;});
         LinearLayout actions=horizontal();actions.setGravity(Gravity.CENTER);actions.setPadding(0,dp(8),0,dp(4));
         Button before=button("−10 s",false);before.setOnClickListener(v->seekRelative(-10000));actions.addView(before,new LinearLayout.LayoutParams(dp(64),dp(48)));
-        playerPlay=iconButton("play","Abspielen",28);playerPlay.setBackground(shape(ACCENT,0,28));setIcon(playerPlay,"play",BG,26,false);
+        playerPlay=iconButton("play","Abspielen",28);playerPlay.setBackground(shape(ACCENT,0,28));setIcon(playerPlay,"play",ON_ACCENT,26,false);
         playerPlay.setOnClickListener(v->{if(!playerReady)return;if(video.isPlaying())video.pause();else video.start();updatePlayerControls();});
         LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(56),dp(56));playParams.setMargins(dp(16),0,dp(16),0);actions.addView(playerPlay,playParams);
         Button after=button("+10 s",false);after.setOnClickListener(v->seekRelative(10000));actions.addView(after,new LinearLayout.LayoutParams(dp(64),dp(48)));playerPanel.addView(actions);
@@ -1177,7 +1273,7 @@ public class MainActivity extends Activity {
     private void updatePlayerControls(){
         if(playerPlay==null)return;
         boolean playing=playerReady&&video.isPlaying();
-        setIcon(playerPlay,playing?"pause":"play",BG,26,false);playerPlay.setContentDescription(playing?"Pause":"Abspielen");
+        setIcon(playerPlay,playing?"pause":"play",ON_ACCENT,26,false);playerPlay.setContentDescription(playing?"Pause":"Abspielen");
         playerPlay.setEnabled(playerReady);playerPlay.setAlpha(playerReady?1f:.45f);
         int duration=playerReady?Math.max(0,video.getDuration()):0,position=playerReady?Math.max(0,video.getCurrentPosition()):0;
         playerSeek.setEnabled(duration>0);playerDuration.setText(formatTime(duration));
@@ -1186,9 +1282,10 @@ public class MainActivity extends Activity {
     }
     private void setPlayerFullscreen(boolean enabled){
         if(playerFullscreen==enabled)return;playerFullscreen=enabled;
-        floatingTools.setVisibility(enabled?View.GONE:View.VISIBLE);
+        setToolsExpanded(false);topToolbar.setVisibility(enabled?View.GONE:View.VISIBLE);
+        floatingStatus.setVisibility(View.GONE);
         playerTitle.setVisibility(enabled?View.GONE:View.VISIBLE);playerStatus.setVisibility(enabled?View.GONE:View.VISIBLE);
-        playerPanel.setPadding(enabled?0:dp(12),enabled?0:dp(42),enabled?0:dp(12),enabled?0:dp(12));
+        playerPanel.setPadding(enabled?0:dp(12),enabled?0:dp(18),enabled?0:dp(12),enabled?0:dp(12));
         externalPlayerButton.setVisibility(!enabled&&localPlayerDownloadId>=0?View.VISIBLE:View.GONE);
         setIcon(playerFullscreenButton,enabled?"minimize":"fullscreen",TEXT,22,false);
         playerFullscreenButton.setContentDescription(enabled?"Vollbild beenden":"Vollbild");
@@ -1200,7 +1297,8 @@ public class MainActivity extends Activity {
                 else insets.show(android.view.WindowInsets.Type.systemBars());
             }
         }else getWindow().getDecorView().setSystemUiVisibility(enabled?
-            View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0);
+            View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:
+            (dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
     }
 
     private void navigate(){
@@ -1316,17 +1414,17 @@ public class MainActivity extends Activity {
             return active!=0?active:Boolean.compare(b.kind.candidate(),a.kind.candidate());
         });
         for(Item i:ordered){
-            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(shape(CARD,BORDER,13));
+            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(glass(glassTint(249),18,false,false));
             LinearLayout meta=horizontal();meta.setGravity(Gravity.CENTER_VERTICAL);
-            TextView type=text(mediaFormat(i),12,TEXT,true);type.setBackground(shape(0xFF35434F,0,8));type.setPadding(dp(9),dp(5),dp(9),dp(5));meta.addView(type);
+            TextView type=text(mediaFormat(i),12,TEXT,true);type.setBackground(shape(LiquidPalette.mix(CARD,BORDER,.32f),0,10));type.setPadding(dp(9),dp(5),dp(9),dp(5));meta.addView(type);
             meta.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
             boolean candidate=i.kind.candidate();String state=i.playing?"Aktiv":candidate?"Kandidat":i.kind==MediaClassifier.Kind.EMBED?"Einbettung":"Nur im Browser";
-            TextView badge=text(state,11,i.playing?BG:candidate?BG:TEXT,true);
-            badge.setPadding(dp(9),dp(5),dp(9),dp(5));badge.setBackground(shape(i.playing?ACCENT:candidate?0xFFF2B66D:0xFF35434F,0,12));meta.addView(badge);card.addView(meta);
+            TextView badge=text(state,11,i.playing?ON_ACCENT:candidate?0xff533200:TEXT,true);
+            badge.setPadding(dp(9),dp(5),dp(9),dp(5));badge.setBackground(shape(i.playing?ACCENT:candidate?0xffffdca6:LiquidPalette.mix(CARD,BORDER,.32f),0,12));meta.addView(badge);card.addView(meta);
             card.addView(text(i.source,12,MUTED,false));
             TextView url=text(i.kind==MediaClassifier.Kind.BLOB?"Browserinterner Medienpuffer":i.url,13,TEXT,false);url.setTextIsSelectable(true);
             url.setPadding(0,dp(7),0,dp(8));card.addView(url);
-            Button open=button("In neuem Tab öffnen",false);open.setTextColor(ACCENT);open.setBackground(shape(0xFF293640,0,10));
+            Button open=button("In neuem Tab öffnen",false);open.setTextColor(ACCENT);open.setBackground(glass(glassTint(230),13,false,false));
             boolean canOpen=MediaClassifier.https(i.url)&&i.kind!=MediaClassifier.Kind.BLOB;
             open.setEnabled(canOpen);open.setAlpha(canOpen?1f:.5f);
             open.setOnClickListener(v->openTab(i.url));
@@ -1390,7 +1488,7 @@ public class MainActivity extends Activity {
     private void showBookmarks(){
         if(closed)return;
         final Dialog dialog=new Dialog(this);dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout body=vertical();body.setPadding(dp(14),dp(12),dp(14),dp(8));body.setBackgroundColor(BG);
+        LinearLayout body=vertical();body.setPadding(dp(14),dp(12),dp(14),dp(8));body.setBackground(panelBackground());
         LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(text("Lesezeichen",24,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
         Button close=iconButton("close","Lesezeichen schließen",23);close.setOnClickListener(v->dialog.dismiss());header.addView(close,new LinearLayout.LayoutParams(dp(44),dp(48)));body.addView(header);
@@ -1486,7 +1584,7 @@ public class MainActivity extends Activity {
             String file=DownloadPolicy.uniqueFilename(spec.name,System.currentTimeMillis());
             DownloadManager.Request request=new DownloadManager.Request(Uri.parse(spec.url))
                 .setTitle(spec.name)
-                .setDescription("Downloader")
+                .setDescription("Browsa")
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,file)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             // Do not copy WebView cookies, session headers, referer or other authorization.
@@ -1498,7 +1596,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildDownloads(){
-        downloadsPanel=vertical();downloadsPanel.setPadding(dp(12),dp(42),dp(12),dp(8));
+        downloadsPanel=vertical();downloadsPanel.setPadding(dp(14),dp(18),dp(14),dp(8));
         content.addView(downloadsPanel,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout heading=horizontal();heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(text("Downloads",24,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
@@ -1506,7 +1604,7 @@ public class MainActivity extends Activity {
 
         Button refresh=button("↻",false);refresh.setContentDescription("Downloads aktualisieren");
         refresh.setOnClickListener(v->refreshDownloads());heading.addView(refresh,new LinearLayout.LayoutParams(dp(44),dp(40)));
-        downloadsPanel.addView(heading);downloadsPanel.addView(downloadsSummary);
+        downloadsPanel.addView(heading);downloadsPanel.addView(librarySegment(true));downloadsPanel.addView(downloadsSummary);
         downloadsList=new ListView(this);downloadsList.setDivider(null);downloadsList.setDividerHeight(0);
         downloadsList.setPadding(0,dp(6),0,dp(8));downloadsList.setClipToPadding(false);
         downloadAdapter=new BaseAdapter(){
@@ -1522,10 +1620,12 @@ public class MainActivity extends Activity {
                 if(position==0||downloadGroup(downloadRows.get(position-1))!=downloadGroup(row)){
                     TextView group=text(row.active()?"Laufend":row.complete()?"Abgeschlossen":"Weitere",16,TEXT,true);group.setPadding(dp(2),dp(13),0,dp(9));outer.addView(group);
                 }
-                LinearLayout card=vertical();card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(shape(CARD,BORDER,12));outer.addView(card);
+                LinearLayout card=vertical();card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(glass(glassTint(248),18,false,false));outer.addView(card);
                 LinearLayout line=horizontal();line.setGravity(Gravity.CENTER_VERTICAL);
-                ImageView file=new ImageView(MainActivity.this);file.setImageDrawable(new UiIcon("file",TEXT,dp(24)));file.setScaleType(ImageView.ScaleType.CENTER);
-                line.addView(file,new LinearLayout.LayoutParams(dp(34),dp(46)));
+                ImageView file=new ImageView(MainActivity.this);file.setImageDrawable(new UiIcon(row.mime!=null&&row.mime.startsWith("video/")?"film":"file",MUTED,dp(25)));file.setScaleType(ImageView.ScaleType.CENTER);
+                file.setBackground(shape(LiquidPalette.mix(CARD,BORDER,.25f),0,10));file.setClipToOutline(true);
+                LinearLayout.LayoutParams fileParams=new LinearLayout.LayoutParams(dp(64),dp(48));fileParams.setMargins(0,0,dp(10),0);line.addView(file,fileParams);
+                requestDownloadThumbnail(row,file);
                 LinearLayout details=vertical();TextView title=text(row.name==null||row.name.isEmpty()?"Datei":row.name,15,TEXT,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(title);
                 int percent=DownloadProgress.percent(row.done,row.total,row.complete());
                 String sizes=formatBytes(Math.max(0,row.done))+(row.total>=0&&!row.complete()?" / "+formatBytes(row.total):"");
@@ -1534,15 +1634,15 @@ public class MainActivity extends Activity {
                     if(percent>=0)line.addView(text(percent+" %",13,TEXT,true));
                     Button cancel=iconButton("close","Download abbrechen",18);cancel.setOnClickListener(v->confirmCancelDownload(row));line.addView(cancel,new LinearLayout.LayoutParams(dp(38),dp(44)));
                 }else if(row.complete()){
-                    Button open=button("Öffnen",false);open.setTextColor(ACCENT);open.setBackground(shape(CARD,ACCENT,9));open.setOnClickListener(v->openDownloaded(row.id));
+                    Button open=button("Öffnen",false);open.setTextColor(ACCENT);open.setBackground(glass(glassTint(234),14,false,true));open.setOnClickListener(v->openDownloaded(row.id));
                     line.addView(open,new LinearLayout.LayoutParams(dp(80),dp(38)));
                 }
                 card.addView(line);
                 if(row.active()){
                     ProgressBar progress=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleHorizontal);
-                    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF384652));progress.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+                    progress.setProgressTintList(ColorStateList.valueOf(ACCENT));progress.setProgressBackgroundTintList(ColorStateList.valueOf(BORDER));progress.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
                     progress.setIndeterminate(percent<0);if(percent>=0){progress.setMax(100);progress.setProgress(percent);}
-                    LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(10));pp.setMargins(dp(34),dp(5),dp(5),0);card.addView(progress,pp);
+                    LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(10));pp.setMargins(dp(74),dp(5),dp(5),0);card.addView(progress,pp);
                 }
                 return outer;
             }
@@ -1551,6 +1651,30 @@ public class MainActivity extends Activity {
         downloadsList.setOnItemClickListener((parent,row,p,id)->{if(p>=0&&p<downloadRows.size()&&downloadRows.get(p).complete())openDownloaded(id);});
         downloadsPanel.addView(downloadsList,new LinearLayout.LayoutParams(-1,0,1));
         downloadsPanel.setVisibility(View.GONE);
+    }
+    private void refreshThumbnailList(){
+        if(!closed&&downloadAdapter!=null&&"downloads".equals(selectedTab))downloadAdapter.notifyDataSetChanged();
+    }
+    private void requestDownloadThumbnail(DownloadRow row,ImageView target){
+        if(Build.VERSION.SDK_INT<29||!row.complete()||row.mime==null||(!row.mime.startsWith("video/")&&!row.mime.startsWith("image/")))return;
+        android.graphics.Bitmap cached=thumbnails.get(row.id);
+        if(cached!=null){target.setImageBitmap(cached);target.setScaleType(ImageView.ScaleType.CENTER_CROP);return;}
+        if(closed||missingThumbnails.get(row.id)!=null||pendingThumbnails.size()>=12||!pendingThumbnails.add(row.id))return;
+        thumbnailReader.execute(()->{
+            android.graphics.Bitmap thumb=null;
+            try{
+                DownloadManager manager=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                Uri uri=manager==null?null:manager.getUriForDownloadedFile(row.id);
+                if(uri!=null&&"content".equals(uri.getScheme()))
+                    thumb=getContentResolver().loadThumbnail(uri,new android.util.Size(160,100),null);
+            }catch(java.io.IOException|RuntimeException|OutOfMemoryError ignored){}
+            final android.graphics.Bitmap result=thumb;
+            handler.post(()->{
+                pendingThumbnails.remove(row.id);if(closed)return;
+                if(result!=null)thumbnails.put(row.id,result);else missingThumbnails.put(row.id,true);
+                handler.removeCallbacks(refreshThumbnailRows);handler.postDelayed(refreshThumbnailRows,100);
+            });
+        });
     }
     private int downloadGroup(DownloadRow row){return row.active()?0:row.complete()?1:2;}
     private String formatBytes(long bytes){return android.text.format.Formatter.formatFileSize(this,Math.max(0,bytes));}
@@ -1660,14 +1784,19 @@ public class MainActivity extends Activity {
         if(!"player".equals(tab)&&playerFullscreen)setPlayerFullscreen(false);
         if(!"browser".equals(tab))cancelWebContext();
         selectedTab=tab;setToolsExpanded(false);hideTabOverview();
-        topToolbar.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
+        boolean browsing="browser".equals(tab);
+        topToolbar.setVisibility(playerFullscreen?View.GONE:View.VISIBLE);
+        for(View v:new View[]{back,forward,address,tabCountButton})v.setVisibility(browsing?View.VISIBLE:View.GONE);
+        secondaryNav.setVisibility(browsing?View.GONE:View.VISIBLE);
+        floatingStatus.setVisibility(browsing?View.VISIBLE:View.GONE);
+        if(!browsing&&address.hasFocus()){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
         if(!"player".equals(tab)&&video!=null&&video.isPlaying())video.pause();
         browserPanel.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
         mediaPanel.setVisibility("media".equals(tab)?View.VISIBLE:View.GONE);
         playerPanel.setVisibility("player".equals(tab)?View.VISIBLE:View.GONE);
         downloadsPanel.setVisibility("downloads".equals(tab)?View.VISIBLE:View.GONE);
         setToolDestination(browserTab,"globe","browser".equals(tab));setToolDestination(mediaTab,"film","media".equals(tab));setToolDestination(playerTab,"play","player".equals(tab));setToolDestination(downloadsTab,"download","downloads".equals(tab));
-        floatingTools.bringToFront();
+        floatingStatus.bringToFront();floatingTools.bringToFront();
         handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);
         if("downloads".equals(tab)&&!paused)downloadPoll.run();
         if("player".equals(tab)&&!paused)playerPoll.run();
@@ -1684,6 +1813,29 @@ public class MainActivity extends Activity {
     private TextView text(String s,int size,int color,boolean bold){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
     }
+    private int glassTint(int alpha){return LiquidPalette.withAlpha(CARD,alpha);}
+    private GlassDrawable glass(int tint,int radius,boolean advanced,boolean selected){
+        return new GlassDrawable(tint,dp(radius),getResources().getDisplayMetrics().density,dark,advanced,selected);
+    }
+    private GradientDrawable panelBackground(){
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR,dark?
+            new int[]{0xff111c2c,0xff203f5d,0xff122439}:new int[]{0xfff4faff,0xffd6e8fa,0xffeaf3fc});
+    }
+    private LinearLayout librarySegment(boolean downloads){
+        LinearLayout row=horizontal();row.setPadding(dp(4),dp(4),dp(4),dp(4));
+        row.setBackground(glass(glassTint(225),24,false,false));
+        for(String mode:new String[]{"downloads","media"}){
+            boolean chosen=downloads=="downloads".equals(mode);
+            Button b=button("downloads".equals(mode)?"Downloads":"Medien",false);
+            b.setTextColor(chosen?ACCENT:TEXT);
+            b.setBackground(chosen?glass(glassTint(255),20,false,true):shape(Color.TRANSPARENT,0,20));
+            setIcon(b,"downloads".equals(mode)?"download":"film",chosen?ACCENT:TEXT,18,false);
+            b.setOnClickListener(v->{if("media".equals(mode))scan();show(mode);});
+            row.addView(b,new LinearLayout.LayoutParams(0,dp(40),1));
+        }
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));lp.setMargins(0,dp(9),0,dp(12));row.setLayoutParams(lp);
+        return row;
+    }
     private GradientDrawable shape(int fill,int stroke,int radius){
         GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(1),stroke);return g;
     }
@@ -1692,7 +1844,11 @@ public class MainActivity extends Activity {
         b.setMinHeight(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinimumWidth(0);
         b.setPadding(dp(7),0,dp(7),0);styleButton(b,active);return b;
     }
-    private void styleButton(Button b,boolean active){b.setTextColor(active?BG:TEXT);b.setBackground(shape(active?ACCENT:CARD,active?0:BORDER,10));}
+    private void styleButton(Button b,boolean active){
+        b.setTextColor(active?ON_ACCENT:TEXT);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),
+            active?shape(ACCENT,0,15):glass(glassTint(231),14,false,false),shape(Color.WHITE,0,15)));
+    }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();}
     @Override protected void onPause(){paused=true;cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();}
@@ -1707,7 +1863,7 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;cancelWebContext();cancelTabSlide();if(protectionDialog!=null)protectionDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();
+        closed=true;cancelWebContext();cancelTabSlide();if(protectionDialog!=null)protectionDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
