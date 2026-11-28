@@ -82,3 +82,14 @@ Die Adresskapsel erhält eine einheitliche schwebende Fläche; der URL-Editor he
 **Interne Formular-/Linknavigation:** Bei erlaubten internen Wechseln wird eine per Nutzeraktion angeforderte neue Fenster-URL desselben HTTPS-Hosts in den bestehenden Tab übernommen; die unsichtbare Probe lädt keine Inhalte. Andere Pop-ups und externe Navigation bleiben blockiert, sofern keine ausdrückliche Freigabe besteht. Verspätete Zielmeldungen dürfen keinen inzwischen gewechselten Tab/Seitenzustand überschreiben.
 
 VR-Scrollen: einheitlich 20 % der Ziel-Viewport-Höhe pro Befehl, im Browser mit 180 ms Animation ohne seitenweise Sprünge; DOM-Fallback und native Listen/Dialoge verwenden dieselbe Schrittweite.
+
+## 1.8.6 – Websitespezifischer Seitenschutz
+Die zweite Disclosure-Karte nutzt denselben neutralen Glasstil wie das
+Blockprotokoll. Ein dauerhaft lokal gespeicherter, abschaltbarer Host-Regelsatz
+ergänzt die normale Tab-Einstellung im NavigationGuard per ODER-Verknüpfung.
+Regeln gelten auch bei ausdrücklich gewollter Adress-/History-Navigation und
+werden bei akzeptierten Dokumentwechseln neu ausgewertet. Aktive Regeln
+lassen sich im Schutzcenter entfernen oder mit dem gemeinsamen Schalter
+pausieren; vorhandene Freigaben und weitere Schutzebenen werden nicht verändert.
+Beide Listen bleiben auch in VR/Querformat scrollbar; ein gemeinsamer
+180-ms-Animator interpoliert beide Kartenhöhen und die Höhe des Scroll-Inhalts.
