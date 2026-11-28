@@ -60,14 +60,20 @@ public class MainActivity extends Activity {
     private boolean vrResumePlaying;
     private void rememberVideoPosition(){
         if(video!=null&&playerReady&&"player".equals(selectedTab)){
-            vrResumePosition=Math.max(0,video.getCurrentPosition());vrResumePlaying=video.isPlaying();
+            vrResumePosition=Math.max(0,video.getCurrentPosition());vrResumePlaying=video.wantsPlayback();
         }
+    }
+    private boolean restoreVideoPosition(){
+        if(vrResumePosition<0||video==null||!playerReady||paused||!"player".equals(selectedTab))return false;
+        int position=vrResumePosition;boolean play=vrResumePlaying;vrResumePosition=-1;
+        video.seekTo(position);if(play)video.start();else video.pause();
+        return true;
     }
     private void startVr(){
         if(vr!=null||closed||paused)return;
         if(downloadDialog!=null&&downloadDialog.isShowing())return;
         VrSession candidate=new VrSession(this,appRoot,new VrSession.Host(){
-            public void vrReady(){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;applyEdgeLayout();appRoot.requestFocus();updateSystemBars();}
+            public void vrReady(){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;applyEdgeLayout();appRoot.requestFocus();updateSystemBars();restoreVideoPosition();updatePlayerControls();}
             public void vrExit(String reason){stopVr(true);if(reason!=null)toast(reason);}
             public void vrBack(){browserBack(false);}
             public boolean vrScroll(int direction){return scrollVrPanel(direction);}
@@ -77,7 +83,7 @@ public class MainActivity extends Activity {
             }
             public void vrType(String key){typeInVr(key);}
         });
-        if(!candidate.supported()){toast("Diese Brille benötigt ein Smartphone mit Rotationssensor.");return;}
+        if(!candidate.supported()){restoreVideoPosition();toast("Diese Brille benötigt ein Smartphone mit Rotationssensor.");return;}
         cancelWebContext();cancelTabSlide();hideTabOverview();setToolsExpanded(false);
         if(customView!=null)exitFullscreen();
         if(address.hasFocus()){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
@@ -120,7 +126,7 @@ public class MainActivity extends Activity {
         VrSession session=vr;if(session==null)return;
         rememberVideoPosition();vr=null;session.stop();address.setShowSoftInputOnFocus(true);
         safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;lastImmersive=null;
-        if(restore&&!closed){setContentView(appRoot);applyEdgeLayout();appRoot.requestApplyInsets();updateSystemBars();appRoot.requestFocus();}
+        if(restore&&!closed){setContentView(appRoot);applyEdgeLayout();appRoot.requestApplyInsets();updateSystemBars();appRoot.requestFocus();restoreVideoPosition();updatePlayerControls();}
     }
     private void nativeDialogMode(){if(vr!=null&&!vr.canShowNativeDialogs())require2d();}
     private void require2d(){
@@ -432,7 +438,10 @@ public class MainActivity extends Activity {
     private BaseAdapter logAdapter;
     private BrowserTab loggedTab;
     private WebView web;
-    private VideoView video;
+    private LocalVideoView video;
+    private LinearLayout playerHeading,playerActions,playerFooter;
+    private boolean compactPlayer,compactPlayerDock;
+    private Button playerStop;
     private Button playerPlay,playerFullscreenButton,localPickerButton;
     private SeekBar playerSeek;
     private TextView playerElapsed,playerDuration;
@@ -1708,7 +1717,7 @@ public class MainActivity extends Activity {
     };
     private void buildPlayer(){
         playerPanel=vertical();playerPanel.setPadding(dp(12),dp(18),dp(12),dp(12));content.addView(playerPanel,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout playerHeading=horizontal();playerHeading.setGravity(Gravity.CENTER_VERTICAL);
+        playerHeading=horizontal();playerHeading.setGravity(Gravity.CENTER_VERTICAL);
         playerTitle=text("Player",22,TEXT,true);playerTitle.setSingleLine(true);playerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         playerHeading.addView(playerTitle,new LinearLayout.LayoutParams(0,-2,1));
         localPickerButton=button("Videodatei öffnen",false);localPickerButton.setOnClickListener(v->pickLocalVideo());
@@ -1716,15 +1725,15 @@ public class MainActivity extends Activity {
         playerPanel.addView(playerHeading);
         playerStatus=text("Kein Video ausgewählt",13,MUTED,false);playerStatus.setPadding(0,dp(5),0,dp(12));playerPanel.addView(playerStatus);
         FrameLayout stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
-        video=new VideoView(this);stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        video=new LocalVideoView(this);stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         playerPanel.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
-        video.setOnPreparedListener(mp->{playerReady=true;playerStatus.setText("Lokale Datei");if(vrResumePosition>=0){video.seekTo(vrResumePosition);boolean resume=vrResumePlaying;vrResumePosition=-1;if(resume&&!paused&&"player".equals(selectedTab))video.start();}else if(!paused&&"player".equals(selectedTab))video.start();updatePlayerControls();});
+        video.setOnPreparedListener(mp->{playerReady=true;playerStatus.setText("Lokale Datei");if(!restoreVideoPosition()&&!paused&&"player".equals(selectedTab))video.start();updatePlayerControls();});
         video.setOnCompletionListener(mp->{playerStatus.setText("Wiedergabe beendet");updatePlayerControls();});
-        video.setOnErrorListener((mp,what,extra)->{playerReady=false;playerStatus.setText("Datei nicht direkt abspielbar");updatePlayerControls();return true;});
-        LinearLayout actions=horizontal();actions.setGravity(Gravity.CENTER);actions.setPadding(0,dp(8),0,dp(4));
+        video.setOnErrorListener((mp,what,extra)->{playerReady=false;vrResumePosition=-1;if(playerFullscreen)setPlayerFullscreen(false);playerStatus.setText(what==LocalVideoView.ERROR_NO_SURFACE?"Videofläche nicht verfügbar":what==LocalVideoView.ERROR_LOAD_TIMEOUT?"Laden dauert zu lange – Datei erneut öffnen":"Datei nicht direkt abspielbar");updatePlayerControls();return true;});
+        LinearLayout actions=playerActions=horizontal();actions.setGravity(Gravity.CENTER);actions.setPadding(0,dp(8),0,dp(4));
         Button before=button("−10 s",false);before.setOnClickListener(v->seekRelative(-10000));actions.addView(before,new LinearLayout.LayoutParams(dp(64),dp(48)));
         playerPlay=iconButton("play","Abspielen",28);playerPlay.setBackground(shape(ACCENT,0,28));setIcon(playerPlay,"play",ON_ACCENT,26,false);
-        playerPlay.setOnClickListener(v->{if(!playerReady)return;if(video.isPlaying())video.pause();else video.start();updatePlayerControls();});
+        playerPlay.setOnClickListener(v->{if(!playerReady)return;if(video.wantsPlayback())video.pause();else video.start();updatePlayerControls();});
         LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(56),dp(56));playParams.setMargins(dp(16),0,dp(16),0);actions.addView(playerPlay,playParams);
         Button after=button("+10 s",false);after.setOnClickListener(v->seekRelative(10000));actions.addView(after,new LinearLayout.LayoutParams(dp(64),dp(48)));playerPanel.addView(actions);
         LinearLayout timeline=horizontal();timeline.setGravity(Gravity.CENTER_VERTICAL);
@@ -1736,13 +1745,14 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar bar,int value,boolean fromUser){if(fromUser&&playerReady)playerElapsed.setText(formatTime((int)(Math.max(0,video.getDuration())*value/1000L)));}
             public void onStopTrackingTouch(SeekBar bar){if(playerReady&&video.getDuration()>0)video.seekTo((int)(video.getDuration()*bar.getProgress()/1000L));seekingPlayer=false;updatePlayerControls();}
         });
-        LinearLayout footer=horizontal();footer.setGravity(Gravity.CENTER_VERTICAL);
-        Button stop=button("Stoppen",false);stop.setOnClickListener(v->{if(playerReady){video.pause();video.seekTo(0);playerStatus.setText("Wiedergabe gestoppt");updatePlayerControls();}});footer.addView(stop,new LinearLayout.LayoutParams(0,dp(40),1));
+        LinearLayout footer=playerFooter=horizontal();footer.setGravity(Gravity.CENTER_VERTICAL);
+        Button stop=playerStop=button("Stoppen",false);stop.setOnClickListener(v->{if(playerReady){video.pause();video.seekTo(0);playerStatus.setText("Wiedergabe gestoppt");updatePlayerControls();}});footer.addView(stop,new LinearLayout.LayoutParams(0,dp(40),1));
         playerFullscreenButton=iconButton("fullscreen","Vollbild",22);playerFullscreenButton.setOnClickListener(v->{if(playerReady)setPlayerFullscreen(!playerFullscreen);});footer.addView(playerFullscreenButton,new LinearLayout.LayoutParams(dp(48),dp(44)));
         playerPanel.addView(footer);
         externalPlayerButton=button("Mit anderer App öffnen",false);
         externalPlayerButton.setVisibility(View.GONE);externalPlayerButton.setOnClickListener(v->{if(localPlayerDownloadId>=0)openDownloadedExternal(localPlayerDownloadId);});
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,dp(42));ep.setMargins(0,dp(5),0,0);playerPanel.addView(externalPlayerButton,ep);
+        playerPanel.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)applyLocalVideoLayout();});
         updatePlayerControls();
     }
     private String formatTime(int millis){
@@ -1753,20 +1763,61 @@ public class MainActivity extends Activity {
     }
     private void updatePlayerControls(){
         if(playerPlay==null)return;
-        boolean playing=playerReady&&video.isPlaying();
+        boolean playing=playerReady&&video.wantsPlayback();
         setIcon(playerPlay,playing?"pause":"play",ON_ACCENT,26,false);playerPlay.setContentDescription(playing?"Pause":"Abspielen");
         playerPlay.setEnabled(playerReady);playerPlay.setAlpha(playerReady?1f:.45f);
         int duration=playerReady?Math.max(0,video.getDuration()):0,position=playerReady?Math.max(0,video.getCurrentPosition()):0;
         playerSeek.setEnabled(duration>0);playerDuration.setText(formatTime(duration));
         if(!seekingPlayer){playerElapsed.setText(formatTime(position));playerSeek.setProgress(duration>0?(int)(position*1000L/duration):0);}
-        playerFullscreenButton.setEnabled(playerReady);applyStatusVisibility();
+        playerFullscreenButton.setEnabled(playerReady);applyLocalVideoLayout();applyStatusVisibility();
+    }
+    private void setPlayerChildSize(View child,int width,int height){
+        ViewGroup.LayoutParams lp=child.getLayoutParams();
+        if(lp==null)return;
+        int w=width<0?lp.width:dp(width),h=dp(height);
+        if(lp.width!=w||lp.height!=h){lp.width=w;lp.height=h;child.setLayoutParams(lp);}
+    }
+    private void applyLocalVideoLayout(){
+        if(playerHeading==null||externalPlayerButton==null)return;
+        int height=playerPanel.getHeight();
+        boolean compact=vr!=null||(height>0&&height<dp(380));
+        // The texture must retain a positive measured height on the smaller VR display.
+        if(compact!=compactPlayer){
+            compactPlayer=compact;
+            for(int i=0;i<3;i++)setPlayerChildSize(playerActions.getChildAt(i),i==1?(compact?38:56):64,i==1?(compact?38:56):(compact?34:48));
+            setPlayerChildSize(playerSeek,-1,compact?29:42);
+            setPlayerChildSize(playerStop,-1,compact?32:40);
+            setPlayerChildSize(playerFullscreenButton,48,compact?32:44);
+            playerActions.setPadding(0,dp(compact?2:8),0,dp(compact?2:4));
+            playerStatus.setPadding(0,dp(compact?2:5),0,dp(compact?3:12));
+            setPlayerChildSize(localPickerButton,136,compact?32:40);
+        }
+        boolean singleDock=compact&&playerPanel.getWidth()>=dp(330);
+        if(singleDock!=compactPlayerDock){
+            compactPlayerDock=singleDock;
+            ViewGroup parent=(ViewGroup)playerStop.getParent();parent.removeView(playerStop);parent.removeView(playerFullscreenButton);
+            if(singleDock){
+                playerActions.addView(playerStop,new LinearLayout.LayoutParams(dp(66),dp(34)));
+                playerActions.addView(playerFullscreenButton,new LinearLayout.LayoutParams(dp(40),dp(34)));
+                playerFooter.setVisibility(View.GONE);
+            }else{
+                playerFooter.addView(playerStop,new LinearLayout.LayoutParams(0,dp(compact?32:40),1));
+                playerFooter.addView(playerFullscreenButton,new LinearLayout.LayoutParams(dp(48),dp(compact?32:44)));
+                playerFooter.setVisibility(View.VISIBLE);
+            }
+        }
+        int x=playerFullscreen?0:dp(compact?8:12),top=playerFullscreen?0:dp(compact?2:18),bottom=playerFullscreen?0:dp(compact?0:12);
+        if(playerPanel.getPaddingLeft()!=x||playerPanel.getPaddingTop()!=top||playerPanel.getPaddingBottom()!=bottom)
+            playerPanel.setPadding(x,top,x,bottom);
+        playerHeading.setVisibility(playerFullscreen||(compact&&height>0&&height<dp(190)&&video.hasSource()&&playerReady)?View.GONE:View.VISIBLE);
+        playerStatus.setVisibility(playerFullscreen||(compact&&playerReady)?View.GONE:View.VISIBLE);
+        // External players cannot render in this virtual display; retain the fallback in 2D.
+        externalPlayerButton.setVisibility(!playerFullscreen&&vr==null&&localPlayerDownloadId>=0&&(!compact||!playerReady)?View.VISIBLE:View.GONE);
     }
     private void setPlayerFullscreen(boolean enabled){
         if(playerFullscreen==enabled)return;playerFullscreen=enabled;
         setToolsExpanded(false);
-        playerTitle.setVisibility(enabled?View.GONE:View.VISIBLE);localPickerButton.setVisibility(enabled?View.GONE:View.VISIBLE);playerStatus.setVisibility(enabled?View.GONE:View.VISIBLE);
-        playerPanel.setPadding(enabled?0:dp(12),enabled?0:dp(18),enabled?0:dp(12),enabled?0:dp(12));
-        externalPlayerButton.setVisibility(!enabled&&localPlayerDownloadId>=0?View.VISIBLE:View.GONE);
+        applyLocalVideoLayout();
         setIcon(playerFullscreenButton,enabled?"minimize":"fullscreen",TEXT,22,false);
         playerFullscreenButton.setContentDescription(enabled?"Vollbild beenden":"Vollbild");
         applyEdgeLayout();updateSystemBars();
@@ -2260,7 +2311,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==VR_SETUP_REQUEST){startVrAfterSetup=result==RESULT_OK;if(!startVrAfterSetup&&vrResumePosition>=0&&video!=null&&playerReady&&"player".equals(selectedTab)){final int position=vrResumePosition;final boolean play=vrResumePlaying;vrResumePosition=-1;handler.post(()->{if(!paused&&"player".equals(selectedTab)&&playerReady){video.seekTo(position);if(play)video.start();}});}return;}
+        if(request==VR_SETUP_REQUEST){startVrAfterSetup=result==RESULT_OK;return;}
         if(request!=LOCAL_VIDEO_REQUEST||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();if(!"content".equals(uri.getScheme())){toast("Videodatei nicht unterstützt.");return;}
         try{
@@ -2313,7 +2364,7 @@ public class MainActivity extends Activity {
         for(View v:new View[]{historyTile,back,forward,address,tabCountButton})v.setVisibility(browsing?View.VISIBLE:View.GONE);
         secondaryNav.setVisibility(browsing?View.GONE:View.VISIBLE);
         if(!browsing&&address.hasFocus()){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
-        if(!"player".equals(tab)&&video!=null&&video.isPlaying())video.pause();
+        if(!"player".equals(tab)&&video!=null){video.pause();vrResumePosition=-1;}
         browserPanel.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
         mediaPanel.setVisibility("media".equals(tab)?View.VISIBLE:View.GONE);
         playerPanel.setVisibility("player".equals(tab)?View.VISIBLE:View.GONE);
@@ -2382,8 +2433,8 @@ public class MainActivity extends Activity {
         if(focused){lastImmersive=null;updateSystemBars();}
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
-    @Override protected void onPause(){paused=true;if(vr!=null)stopVr(true);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
-    @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}}
+    @Override protected void onPause(){paused=true;if(vr!=null)stopVr(true);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null)video.pause();super.onPause();}
+    @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}else restoreVideoPosition();}
     @Override public void onBackPressed(){
         if(vr!=null){stopVr(true);return;}
         browserBack(true);
