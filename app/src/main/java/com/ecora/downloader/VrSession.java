@@ -53,6 +53,7 @@ final class VrSession implements SensorEventListener {
         void vrReady();
         void vrExit(String message);
         void vrBack();
+        boolean vrScroll(int direction);
         void vrPrepareKeyboard();
         void vrType(String key);
     }
@@ -381,6 +382,7 @@ final class VrSession implements SensorEventListener {
     private void scroll(int direction){
         if(popupBridge!=null&&popupBridge.scroll(direction))return;
         if(settings!=null){settings.smoothScrollBy(0,direction*dp(125));return;}
+        if(host.vrScroll(direction)){resetDwell();return;}
         if(dragBusy||contentHost==null||contentHost.getHeight()<dp(60))return;
         dragBusy=true;long down=SystemClock.uptimeMillis();float x=contentHost.getWidth()*.52f;
         float start=contentHost.getHeight()*(direction>0?.76f:.24f),end=contentHost.getHeight()*(direction>0?.24f:.76f);

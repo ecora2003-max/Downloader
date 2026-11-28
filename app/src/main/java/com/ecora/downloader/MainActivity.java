@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
             public void vrReady(){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;applyEdgeLayout();appRoot.requestFocus();updateSystemBars();}
             public void vrExit(String reason){stopVr(true);if(reason!=null)toast(reason);}
             public void vrBack(){browserBack(false);}
+            public boolean vrScroll(int direction){return scrollVrPanel(direction);}
             public void vrPrepareKeyboard(){
                 if(!browsing()||overviewVisible()){show("browser");address.requestFocus();}
                 else if(!address.hasFocus()&&(web==null||!web.hasFocus()))address.requestFocus();
@@ -86,6 +87,34 @@ public class MainActivity extends Activity {
         safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;
         lastImmersive=null;candidate.start();
         if(vr!=null)updateSystemBars();
+    }
+    /** Native scroll targets take precedence over browser touch gestures. */
+    private boolean scrollVrPanel(int direction){
+        if(vr==null||direction==0)return false;
+        if(toolsExpanded&&floatingTools!=null){
+            View target=findVrScrollView(floatingTools);
+            if(target instanceof ScrollView){ScrollView scroll=(ScrollView)target;scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));}
+            return true;
+        }
+        if(overviewVisible()&&tabGrid!=null&&tabGrid.getParent() instanceof ScrollView){
+            ScrollView scroll=(ScrollView)tabGrid.getParent();scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));return true;
+        }
+        if("downloads".equals(selectedTab)&&downloadsList!=null){
+            // Scroll the AbsListView itself, not a synthetic drag over a potentially disabled row.
+            int step=VrScrollPolicy.step(direction,downloadsList.getHeight());
+            if(step!=0&&downloadsList.getChildCount()>0&&downloadsList.canScrollVertically(direction))downloadsList.scrollListBy(step);
+            return true;
+        }
+        if("media".equals(selectedTab)&&results!=null&&results.getParent() instanceof ScrollView){
+            ScrollView scroll=(ScrollView)results.getParent();scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));return true;
+        }
+        return false; // keep the original WebView gesture, including page-specific scroll containers
+    }
+    private static View findVrScrollView(View v){
+        if(v==null||v.getVisibility()!=View.VISIBLE)return null;
+        if(v instanceof ScrollView)return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View target=findVrScrollView(g.getChildAt(i));if(target!=null)return target;}}
+        return null;
     }
     private void stopVr(boolean restore){
         VrSession session=vr;if(session==null)return;
@@ -2090,8 +2119,28 @@ public class MainActivity extends Activity {
         downloadsPanel.addView(downloadsList,new LinearLayout.LayoutParams(-1,0,1));
         downloadsPanel.setVisibility(View.GONE);
     }
+    private static final class DownloadViewport {
+        final long id;final int index,offset;
+        DownloadViewport(long id,int index,int offset){this.id=id;this.index=index;this.offset=offset;}
+    }
+    private DownloadViewport downloadViewport(){
+        if(vr==null||downloadsList==null||!"downloads".equals(selectedTab)||downloadsList.getChildCount()==0)return null;
+        int index=downloadsList.getFirstVisiblePosition();
+        if(index<0||index>=downloadRows.size())return null;
+        return new DownloadViewport(downloadRows.get(index).id,index,downloadsList.getChildAt(0).getTop()-downloadsList.getPaddingTop());
+    }
+    private void notifyDownloadRows(DownloadViewport anchor){
+        downloadAdapter.notifyDataSetChanged();
+        if(anchor==null||downloadsList==null||downloadRows.isEmpty())return;
+        long[] ids=new long[downloadRows.size()];for(int i=0;i<ids.length;i++)ids[i]=downloadRows.get(i).id;
+        int index=VrScrollPolicy.anchor(anchor.id,anchor.index,ids);
+        // ListView can skip disabled (running) rows when not in touch mode. Leave its
+        // native stable-ID synchronisation intact for these rows instead of jumping.
+        if(index>=0&&(downloadsList.isInTouchMode()||downloadRows.get(index).complete()))
+            downloadsList.setSelectionFromTop(index,anchor.offset);
+    }
     private void refreshThumbnailList(){
-        if(!closed&&downloadAdapter!=null&&"downloads".equals(selectedTab))downloadAdapter.notifyDataSetChanged();
+        if(!closed&&downloadAdapter!=null&&"downloads".equals(selectedTab))notifyDownloadRows(downloadViewport());
     }
     private void requestDownloadThumbnail(DownloadRow row,ImageView target){
         if(Build.VERSION.SDK_INT<29||!row.complete()||row.mime==null||(!row.mime.startsWith("video/")&&!row.mime.startsWith("image/")))return;
@@ -2168,7 +2217,7 @@ public class MainActivity extends Activity {
                 if(!success){downloadsSummary.setText("Downloads · Abruf fehlgeschlagen");return;}
                 boolean changed=loaded.size()!=downloadRows.size();
                 if(!changed)for(int i=0;i<loaded.size();i++)if(!loaded.get(i).same(downloadRows.get(i))){changed=true;break;}
-                if(changed){downloadRows.clear();downloadRows.addAll(loaded);downloadAdapter.notifyDataSetChanged();}
+                if(changed){DownloadViewport anchor=downloadViewport();downloadRows.clear();downloadRows.addAll(loaded);notifyDownloadRows(anchor);}
                 int running=0;for(DownloadRow row:loaded)if(row.active())running++;
                 downloadsSummary.setText(loaded.isEmpty()?"Keine Downloads":loaded.size()+" Downloads"+(running>0?" · "+running+" aktiv":""));
             });

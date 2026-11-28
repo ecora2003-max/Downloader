@@ -173,3 +173,11 @@ Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Int
   geprüft; es wird keine Website geöffnet und kein Antwortinhalt installiert.
 - Neue Tabs öffnen https://www.google.com/. Die Browser-UI enthält außerdem
   die freischwebenden Systemindikatoren und kurzen Übergangsanimationen.
+
+### 1.6.3: VR-Scrollen in Downloads
+
+Die VR-Pfeile/Richtungstasten scrollen die aktive Downloadliste direkt,
+ebenso die Medien- und Tabübersicht sowie das Werkzeugmenü. Die Position
+der Downloadliste bleibt bei Fortschritts- und Vorschaubild-Aktualisierungen
+nach Möglichkeit anhand der Download-ID und des sichtbaren Zeilenversatzes
+erhalten. Website-Wischgesten bleiben unverändert.
