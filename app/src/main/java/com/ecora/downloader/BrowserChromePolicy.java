@@ -27,7 +27,8 @@ final class BrowserChromePolicy {
     }
     private static float unit(float progress){return Math.max(0,Math.min(1,progress));}
     static int dimChromeAlpha(float progress){return Math.round(255*(1-.42f*unit(progress)));}
-    static float dimShortcutAlpha(float progress){return 1-.38f*unit(progress);}
+    // Inactive chrome uses one shared group opacity. Active popup content is unaffected.
+    static float inactiveControlAlpha(float progress){return 1-.52f*unit(progress);}
     static int cameraHeight(int minHeight,int center,int top){return Math.max(minHeight,2*(center-top));}
     static int cameraBottomPadding(int height,int center,int top){return Math.max(0,height-2*(center-top));}
     /** Include the entire touch row, the clock/battery bounds and the safe camera inset. */
