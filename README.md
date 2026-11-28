@@ -349,3 +349,9 @@ Die Glasfläche ist separat gerendert; die offene Karte bleibt scharf
 und ihre ungefähre Materialdeckkraft wird erhalten. Die Unschärfe
 beträgt maximal 0,6 dp und ist somit wesentlich dezenter als zuvor.
 Das Medien-/Downloadfenster behält seine bisherige Darstellung.
+
+### 1.9.1: Transparentere Schutzcenter-Umgebung
+
+Bei geöffneter Schutzkarte sinkt die Deckkraft der großen Glasfläche
+auf 65 % ihres Ausgangswerts, die übrigen Elemente auf 80 %.
+Die aktive Karte, Unschärfe und Übergänge bleiben unverändert.
