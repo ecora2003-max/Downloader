@@ -110,3 +110,13 @@ wird ausschließlich zwischen Kopfzeile und unterer Aktionszeile gemessen.
 Die Pfeilrotation verwendet den gleichen 180-ms-Animator wie die Kartenhöhe,
 einschließlich unterbrochener und umgekehrter Animationen. Nur das Pfeilsymbol
 rotiert, nicht seine Glasfläche. Die Website-Regeln bleiben unverändert.
+
+## 1.8.9 – Schutzcenter-Akkordeon
+Ein Disclosure-Ziel (A, B oder keines) verhindert zwei gleichzeitig offene
+Karten. Kartenhöhen, Chevron-Winkel, Inhaltsblende und dezenter Fokus
+werden mit demselben Animator interpoliert. Erst nach dem Höhenübergang
+werden die unteren Zusatzaktionen eingeblendet. Der Titel reserviert in
+beiden Zuständen nur die Chevron-Breite; Inhalte enden oberhalb der Fußzeile.
+RenderEffect wird auf die inaktive Karte beschränkt, mit Transparenz als
+Fallback. Netzwerkprotokoll und Blocklisten-Einstellungen bleiben über die
+Langdruck-Aktion des Werbe-/Trackingschalters erreichbar, ohne eigene Kachel.
