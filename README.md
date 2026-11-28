@@ -85,3 +85,6 @@ Lokale DOM-Simulation (keine Android-Geräteprüfung): `node tools/OverlayBlocke
 - Medienkarten mit Format- und Status-Chips, durchsuchbare Lesezeichen-Ansicht, gruppierte Downloads und integrierter Player mit Wiedergabe-/Pause-, Zeitleisten-, Sprung- und Vollbildsteuerung.
 
 Die Gestenentscheidung wird in `tools/GesturePolicyCheck.java` geprüft. Geräte-, WebView- und Layouttests bleiben separat erforderlich. Siehe [Designarchitektur](docs/design-architecture.md).
+
+## 1.1.0 – Kontextmenü
+Langes Drücken auf HTTPS-Links und Bilder öffnet ein natives Kontextmenü. Links lassen sich im aktuellen oder in einem neuen Tab öffnen, kopieren oder teilen; erkennbare direkte Dateilinks können heruntergeladen werden. Bilder bieten eigene Aktionen zum Öffnen, Speichern und Kopieren/Teilen der Bildadresse. Bei verlinkten Bildern werden Linkziel und Bild-URL getrennt behandelt. Downloads benötigen weiterhin die bisherige Bestätigung und erscheinen in der Downloadübersicht. Normale Textauswahl bleibt dem WebView überlassen. Nicht direkt per HTTPS adressierbare Bilder (z. B. `data:`, `blob:`) werden dadurch nicht als Downloads unterstützt. Die Logiktests stehen in `tools/WebContextMenuCheck.java`.

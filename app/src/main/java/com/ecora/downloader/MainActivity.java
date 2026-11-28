@@ -117,6 +117,8 @@ public class MainActivity extends Activity {
         }
     }
     private AlertDialog downloadDialog;
+    private AlertDialog webContextDialog;
+    private int webContextSerial;
     private DownloadSpec pendingDownload;
     private static final int STORAGE_PERMISSION_REQUEST=73;
     private static final class DownloadSpec {
@@ -312,7 +314,7 @@ public class MainActivity extends Activity {
     private boolean overviewVisible(){return tabOverview!=null&&tabOverview.getVisibility()==View.VISIBLE;}
     private void showTabOverview(){
         if(activeTab==null||closed)return;
-        cancelTabSlide();setToolsExpanded(false);
+        cancelWebContext();cancelTabSlide();setToolsExpanded(false);
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();
         capturePreview(activeTab);tabOverview.setVisibility(View.VISIBLE);tabOverview.bringToFront();refreshTabs();
     }
@@ -530,7 +532,7 @@ public class MainActivity extends Activity {
 
     private void selectTab(BrowserTab tab) {
         if(tab.closed)return;
-        cancelTabSlide();hideTabOverview();hideReloadIndicator();
+        cancelWebContext();cancelTabSlide();hideTabOverview();hideReloadIndicator();
         if(activeTab!=null&&!activeTab.closed)activeTab.view.setTranslationY(0);
         if(protectionDialog!=null)protectionDialog.dismiss();
         if(customView!=null)exitFullscreen();
@@ -545,7 +547,7 @@ public class MainActivity extends Activity {
     private void closeTab(BrowserTab tab){
         if(tab.closed)return;
         if(activeTab==tab&&customView!=null)exitFullscreen();
-        boolean reopen=overviewVisible();cancelTabSlide();
+        boolean reopen=overviewVisible();if(activeTab==tab)cancelWebContext();cancelTabSlide();
         int index=tabs.indexOf(tab);tabs.remove(tab);tab.closed=true;tab.preview=null;
         boolean wasActive=activeTab==tab;
         if(wasActive){activeTab=null;web=null;}
@@ -571,6 +573,83 @@ public class MainActivity extends Activity {
         refreshProtectionSwitches(tab);refreshBookmarkButton();
     }
 
+    private void cancelWebContext(){
+        webContextSerial++;
+        if(webContextDialog!=null){AlertDialog d=webContextDialog;webContextDialog=null;d.dismiss();}
+    }
+    private boolean contextCurrent(BrowserTab tab,int generation,int serial,String page){
+        return !closed&&!paused&&!isFinishing()&&!tab.closed&&tab==activeTab
+            &&tab.generation==generation&&webContextSerial==serial&&java.util.Objects.equals(page,tab.page)
+            &&"browser".equals(selectedTab)&&!overviewVisible()&&customView==null&&slideOrigin==null;
+    }
+    private boolean handleWebLongPress(BrowserTab tab,WebView view){
+        if(closed||paused||tab.closed||tab!=activeTab||!"browser".equals(selectedTab)||overviewVisible()||customView!=null)return false;
+        WebView.HitTestResult hit=view.getHitTestResult();
+        if(hit==null)return false;
+        int type=hit.getType();String extra=hit.getExtra();
+        final int generation=tab.generation,serial=++webContextSerial;final String page=tab.page;
+        if(type==WebView.HitTestResult.SRC_ANCHOR_TYPE||type==WebView.HitTestResult.ANCHOR_TYPE){
+            if(WebContextMenu.target(extra)==null)return false;
+            showWebContext(tab,generation,serial,page,extra,null);return true;
+        }
+        if(type==WebView.HitTestResult.IMAGE_TYPE){
+            if(WebContextMenu.target(extra)==null)return false;
+            showWebContext(tab,generation,serial,page,null,extra);return true;
+        }
+        if(type==WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE||type==WebView.HitTestResult.IMAGE_ANCHOR_TYPE){
+            // In an image link, the anchor and image are distinct URLs. Do not guess from the extra field.
+            Handler result=new Handler(Looper.getMainLooper(),message->{
+                if(!contextCurrent(tab,generation,serial,page))return true;
+                Bundle data=message.getData();
+                String link=data.getString("url"),image=data.getString("src");
+                if(WebContextMenu.target(image)!=null){
+                    showWebContext(tab,generation,serial,page,link,image);
+                }else{
+                    // A WebView may report only the link; ask for the last touched image separately.
+                    Handler imageResult=new Handler(Looper.getMainLooper(),reply->{
+                        if(contextCurrent(tab,generation,serial,page))
+                            showWebContext(tab,generation,serial,page,link,reply.getData().getString("url"));
+                        return true;
+                    });
+                    view.requestImageRef(imageResult.obtainMessage());
+                }
+                return true;
+            });
+            view.requestFocusNodeHref(result.obtainMessage());return true;
+        }
+        // Ordinary text, editable fields and unsupported hit targets stay with the native WebView.
+        return false;
+    }
+    private void showWebContext(BrowserTab tab,int generation,int serial,String page,String link,String image){
+        if(!contextCurrent(tab,generation,serial,page))return;
+        List<WebContextMenu.Option> options=WebContextMenu.options(link,image);
+        if(options.isEmpty()){toast("Keine unterstützte HTTPS-Adresse");return;}
+        String safeLink=WebContextMenu.target(link),safeImage=WebContextMenu.target(image);
+        String title=safeLink==null||safeLink.equals(safeImage)?"Bild":safeImage==null?"Link":"Link und Bild";
+        String linkHost=safeLink==null?null:Uri.parse(safeLink).getHost();
+        String imageHost=safeImage==null?null:Uri.parse(safeImage).getHost();
+        String hosts=linkHost==null?imageHost:imageHost==null||linkHost.equals(imageHost)?linkHost:linkHost+" · "+imageHost;
+        if(hosts!=null&&!hosts.isEmpty())title+=" · "+hosts;
+        String[] labels=new String[options.size()];for(int i=0;i<labels.length;i++)labels[i]=options.get(i).label;
+        if(webContextDialog!=null)webContextDialog.dismiss();
+        AlertDialog menu=new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,which)->{
+            if(!contextCurrent(tab,generation,serial,page))return;
+            WebContextMenu.Option option=options.get(which);d.dismiss();
+            if(!MediaClassifier.https(option.url))return;
+            switch(option.action){
+                case OPEN:navigateTo(option.url);break;
+                case NEW_TAB:openTab(option.url);break;
+                case COPY:copyText(option.url);break;
+                case SHARE:
+                    Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,option.url);
+                    try{startActivity(Intent.createChooser(send,"Adresse teilen"));}catch(RuntimeException e){toast("Teilen nicht verfügbar.");}
+                    break;
+                case DOWNLOAD:confirmDownload(option.url,null,option.mime,-1);break;
+            }
+        }).setNegativeButton("Abbrechen",null).create();
+        menu.setOnDismissListener(d->{if(webContextDialog==menu)webContextDialog=null;});
+        webContextDialog=menu;menu.show();
+    }
     private WebView createWeb(final BrowserTab tab) {
         WebView view=new WebView(this);view.setBackgroundColor(BG);
         WebSettings s=view.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
@@ -579,6 +658,8 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setSupportMultipleWindows(true);s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
+        view.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)webContextSerial++;return false;});
+        view.setOnLongClickListener(v->handleWebLongPress(tab,view));
         view.setDownloadListener((url,agent,disposition,mime,length)->handler.post(()->{
             if(!closed&&!paused&&!tab.closed&&tab==activeTab)confirmDownload(url,disposition,mime,length);
         }));
@@ -665,6 +746,7 @@ public class MainActivity extends Activity {
                 }
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
+                if(tab==activeTab)cancelWebContext();
                 tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
@@ -1008,6 +1090,7 @@ public class MainActivity extends Activity {
     }
     private void navigateTo(String url){
         if(activeTab==null||!MediaClassifier.https(url))return;
+        cancelWebContext();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
         address.clearFocus();address.setText(url);show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
     }
@@ -1452,6 +1535,7 @@ public class MainActivity extends Activity {
 
     private void show(String tab){
         if(!"player".equals(tab)&&playerFullscreen)setPlayerFullscreen(false);
+        if(!"browser".equals(tab))cancelWebContext();
         selectedTab=tab;setToolsExpanded(false);hideTabOverview();
         topToolbar.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
         if(!"player".equals(tab)&&video!=null&&video.isPlaying())video.pause();
@@ -1487,7 +1571,7 @@ public class MainActivity extends Activity {
     }
     private void styleButton(Button b,boolean active){b.setTextColor(active?BG:TEXT);b.setBackground(shape(active?ACCENT:CARD,active?0:BORDER,10));}
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();}
-    @Override protected void onPause(){paused=true;cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
+    @Override protected void onPause(){paused=true;cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();}
     @Override public void onBackPressed(){
         if(customView!=null){exitFullscreen();return;}
@@ -1500,7 +1584,7 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;cancelTabSlide();if(protectionDialog!=null)protectionDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();
+        closed=true;cancelWebContext();cancelTabSlide();if(protectionDialog!=null)protectionDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);

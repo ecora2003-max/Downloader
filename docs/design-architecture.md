@@ -26,3 +26,6 @@
 4. Am Seitenanfang nach unten ziehen (lang/kurz); normales Hochscrollen und Pinch-Gesten dürfen keinen Refresh auslösen.
 5. Pill ein-/ausklappen, Zähler öffnen, auf alle Schalter und Filter tippen; Navigation und Ausnahmen pro Tab prüfen.
 6. Medien, Downloads, Lesezeichen, lokalen Player (Seek, Fullscreen, Back) und Android-Systemnavigation prüfen. Layout in Hoch- und Querformat sowie bei großer Schrift prüfen.
+
+## 1.1.0 – Kontextmenü
+Langes Drücken auf HTTPS-Links, Bilder und verlinkte Bilder öffnet ein natives, dunkles Auswahlmenü mit zielbezogenen Aktionen. Bei verlinkten Bildern Linkziel und Bildquelle aus WebView getrennt abrufen; veraltete Antworten nach Tab-/Dokumentwechsel oder Berührung verwerfen. Öffnen, neuer Tab, Kopieren, Teilen und bestätigte Downloads verwenden die vorhandenen App-Funktionen. Geräte-Abnahme: normalen Link, Direktdatei, Bild, verlinktes Bild, Textauswahl und Abbruch testen.
