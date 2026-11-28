@@ -126,7 +126,7 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.toggleProtectionDisclosure(0,0)==-1);
         check(BrowserChromePolicy.toggleProtectionDisclosure(1,1)==-1);
         check(BrowserChromePolicy.protectionInactiveAlpha(0f)==1f);
-        check(Math.abs(BrowserChromePolicy.protectionInactiveAlpha(1f)-.65f)<.001f);
+        check(Math.abs(BrowserChromePolicy.protectionInactiveAlpha(1f)-.60f)<.001f);
         check(BrowserChromePolicy.protectionInactiveAlpha(.5f)>BrowserChromePolicy.protectionInactiveAlpha(1f));
         check(BrowserChromePolicy.protectionBlurStep(0f)==0);
         check(BrowserChromePolicy.protectionBlurStep(1f)>0);
@@ -139,14 +139,14 @@ final class BrowserChromePolicyCheck {
             check(BrowserChromePolicy.protectionInactiveAlpha(progress)==BrowserChromePolicy.protectionSurfaceAlpha(progress));
         }
         check(BrowserChromePolicy.protectionSurfaceAlpha(0f)==1f);
-        check(Math.abs(BrowserChromePolicy.protectionSurfaceAlpha(1f)-.65f)<.001f);
+        check(Math.abs(BrowserChromePolicy.protectionSurfaceAlpha(1f)-.60f)<.001f);
         check(BrowserChromePolicy.protectionBlurStep(1f)<=3);
         check(BrowserChromePolicy.protectionFocusedMaterialAlpha(0f,0f)==92);
         check(BrowserChromePolicy.protectionFocusedMaterialAlpha(1f,1f)==92);
         int focused=BrowserChromePolicy.protectionFocusedMaterialAlpha(1f,0f);
         check(focused>92&&focused<255);
         float before=1f-(1f-92f/255f)*(1f-BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f);
-        float after=1f-(1f-focused/255f)*(1f-BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f*.65f);
+        float after=1f-(1f-focused/255f)*(1f-BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f*.60f);
         check(Math.abs(before-after)<.002f);
         check(BrowserChromePolicy.protectionClosingActionAlpha(1f,0f)==1f);
         check(BrowserChromePolicy.protectionClosingActionAlpha(1f,.2f)==.5f);
