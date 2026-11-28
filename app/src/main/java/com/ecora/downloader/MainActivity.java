@@ -580,10 +580,11 @@ public class MainActivity extends Activity {
         WARN_TEXT=dark?0xffffce94:0xff744100;
     }
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private static final int MAX_TABS = 12, MAX_PROBES = 3;
+    private static final int MAX_TABS = TabSession.MAX_TABS, MAX_PROBES = 3;
     private final ArrayList<BrowserTab> tabs = new ArrayList<>();
     private final HashSet<WebView> popupProbes = new HashSet<>();
     private BrowserTab activeTab;
+    private String savedTabSession="";
     private final Bookmarks bookmarks=new Bookmarks();
     private final SiteExceptions exceptions=new SiteExceptions();
     private final WebsiteProtection websiteProtection=new WebsiteProtection();
@@ -600,7 +601,7 @@ public class MainActivity extends Activity {
         final BlockedLog log = new BlockedLog();
         final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
         String page = "", title = "";
-        boolean recovering, closed;
+        boolean recovering, closed, restorePending;
         boolean overlayProtection = true;
         int hiddenOverlays, overlayRequest;
         BrowserTab popupSource;
@@ -804,7 +805,7 @@ public class MainActivity extends Activity {
         browserStatus=new BrowserStatusOverlay(this);browserStatus.setElevation(dp(24));
         appRoot.addView(browserStatus,new FrameLayout.LayoutParams(-1,dp(48),Gravity.TOP));
         appRoot.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
-        appRoot.requestFocus();openTab(null);installInsets();updateSystemBars();
+        appRoot.requestFocus();restoreTabs();installInsets();updateSystemBars();
         handler.postDelayed(poll,1000);
     }
 
@@ -958,7 +959,7 @@ public class MainActivity extends Activity {
         if(tab==null||tab.closed)return;
         if(tab.guard.websiteProtected()){toast("Websitespezifischer Seitenschutz ist aktiv");return;}
         boolean enabled=!tab.guard.enabled();
-        tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;
+        tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;saveTabSession(false);
         refreshControls();
         toast(enabled?"Seitenschutz aktiviert":"Seitenschutz deaktiviert");
     }
@@ -1085,7 +1086,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildTabOverview(){
-        tabOverview=vertical();tabOverview.setBackground(panelBackground());tabOverview.setElevation(dp(20));tabOverview.setClickable(true);tabOverview.setPadding(dp(14),dp(10),dp(14),dp(10));
+        tabOverview=vertical();tabOverview.setBackground(new LiquidBackdrop(dark,true));tabOverview.setElevation(dp(20));tabOverview.setClickable(true);tabOverview.setPadding(dp(14),dp(10),dp(14),dp(10));
         LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView headerIcon=new ImageView(this);headerIcon.setImageDrawable(new UiIcon("tabs",TEXT,dp(21)));headerIcon.setScaleType(ImageView.ScaleType.CENTER);
         headerIcon.setBackground(glass(glassTint(110),20,true,false));
@@ -1124,7 +1125,7 @@ public class MainActivity extends Activity {
         if(tabOverview!=null){overviewOpen=false;chromeMotion.unfold(tabOverview,false,overviewOrigin,animateChrome());applyEdgeLayout();refreshChromeTint();}
     }
     private void capturePreview(BrowserTab tab){
-        if(tab==null||tab.closed||tab.view==null||tab.page.isEmpty()||tab.view.getVisibility()!=View.VISIBLE||browserPanel.getVisibility()!=View.VISIBLE)return;
+        if(tab==null||tab.closed||tab.restorePending||tab.view==null||tab.page.isEmpty()||tab.view.getVisibility()!=View.VISIBLE||browserPanel.getVisibility()!=View.VISIBLE)return;
         int w=tab.view.getWidth(),h=tab.view.getHeight();if(w<=0||h<=0)return;
         try{
             float scale=Math.min(1f,260f/w);
@@ -1138,31 +1139,50 @@ public class MainActivity extends Activity {
         String title=tab.title;if(title==null||title.trim().isEmpty())title=Uri.parse(tab.page).getHost();
         return title==null||title.trim().isEmpty()?"Neuer Tab":title;
     }
+    private int tabTitleRowHeight(){
+        float fontPx=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,14,getResources().getDisplayMetrics());
+        return Math.max(dp(24),Math.round(fontPx*1.35f)+dp(4));
+    }
     private View tabCard(BrowserTab tab){
         boolean selected=tab==activeTab;
-        FrameLayout card=new FrameLayout(this);
-        card.setBackground(shape(tab.pageBackground!=0?tab.pageBackground:(pageDark?0xff202124:Color.WHITE),0,18));
+        LinearLayout card=vertical();
+        int cardColor=dark?LiquidPalette.mix(CARD,Color.WHITE,.085f):LiquidPalette.mix(CARD,Color.WHITE,.50f);
+        card.setBackground(glass(LiquidPalette.withAlpha(cardColor,205),23,true,selected));
+        card.setPadding(dp(8),dp(2),dp(8),dp(8));
         card.setClipToOutline(true);card.setElevation(dp(selected?2:1));
-        ImageView picture=new ImageView(this);
-        picture.setScaleType(tab.preview!=null&&tab.preview.getHeight()<tab.preview.getWidth()*.8f?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
-        if(tab.preview!=null)picture.setImageBitmap(tab.preview);
-        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(picture,new FrameLayout.LayoutParams(-1,-1));
-        // Just the webpage preview and a circular, independently tappable close control.
-        // 44 dp touch target, 32 dp glass circle, white icon for either light or dark webpages.
+        // Close has its own top row. Below it the title is a normal horizontal label,
+        // separate from the screenshot, so page content cannot compete with the title.
         Button close=iconButton("close","Tab schließen: "+tabTitle(tab),17);
-        setIcon(close,"close",Color.WHITE,17,false);
-        GlassDrawable closeCircle=new GlassDrawable(0xb8242427,dp(16),getResources().getDisplayMetrics().density,true,true,false);
-        close.setBackground(new android.graphics.drawable.InsetDrawable(closeCircle,dp(6)));
+        close.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(152),16,true,false),dp(6)));
         close.setOnClickListener(v->{
             if(!animateChrome()||!ValueAnimator.areAnimatorsEnabled()){closeTab(tab);return;}
             close.setEnabled(false);card.setClickable(false);
             card.animate().alpha(0f).setDuration(100).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             handler.postDelayed(()->{if(!closed&&!tab.closed&&tabs.contains(tab))closeTab(tab);},100);
         });
-        FrameLayout.LayoutParams closeParams=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT);
-        closeParams.setMargins(0,dp(3),dp(3),0);card.addView(close,closeParams);
-        if(selected)card.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),18));
+        LinearLayout.LayoutParams closeParams=new LinearLayout.LayoutParams(dp(44),dp(44));
+        closeParams.gravity=Gravity.RIGHT;card.addView(close,closeParams);
+        TextView title=text(tabTitle(tab),14,TEXT,false);
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setIncludeFontPadding(false);title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        title.setPadding(dp(4),0,dp(3),0);title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(title,new LinearLayout.LayoutParams(-1,tabTitleRowHeight()));
+        // Separate inset preview tile, with its own rounded outline and clipping.
+        int pageColor=tab.pageBackground!=0?tab.pageBackground:(pageDark?0xff202124:Color.WHITE);
+        FrameLayout preview=new FrameLayout(this);
+        preview.setBackground(shape(pageColor,0,15));preview.setClipToOutline(true);
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        ImageView picture=new ImageView(this);
+        picture.setScaleType(tab.preview!=null&&tab.preview.getHeight()<tab.preview.getWidth()*.8f?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
+        if(tab.preview!=null)picture.setImageBitmap(tab.preview);
+        else{
+            picture.setImageDrawable(new UiIcon("globe",LiquidPalette.isLight(pageColor)?0x80545a64:0x80c6cbd5,dp(28)));
+            picture.setScaleType(ImageView.ScaleType.CENTER);
+        }
+        preview.addView(picture,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.topMargin=dp(5);
+        card.addView(preview,previewParams);
+        if(selected)card.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),23));
         card.setContentDescription(tabTitle(tab)+(selected?", aktiver Tab":""));card.setOnClickListener(v->{hideTabOverview();selectTab(tab);});
         BrowserChromeMotion.press(card);
         return card;
@@ -1176,7 +1196,7 @@ public class MainActivity extends Activity {
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
         int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
         int tileWidth=Math.max(dp(90),(rootWidth-safeLeft-safeRight-dp(28))/columns-dp(8));
-        int tileHeight=Math.min(dp(280),Math.round(tileWidth*1.32f));
+        int tileHeight=BrowserChromePolicy.tabCardHeight(tileWidth,dp(8)*2,dp(2)+dp(8)+dp(44)+tabTitleRowHeight()+dp(5),dp(280));
         for(int n=0;n<tabs.size();n+=columns){
             LinearLayout row=horizontal();row.setPadding(0,0,0,dp(10));
             for(int i=0;i<columns;i++){
@@ -1355,16 +1375,51 @@ public class MainActivity extends Activity {
         if(tabs.size()>=MAX_TABS)return null;
         BrowserTab tab=new BrowserTab();
         tab.guard.setEnabled(protectedMode,"");
-        tab.view=createWeb(tab);tabs.add(tab);
+        tab.view=createWeb(tab);tab.view.setVisibility(View.GONE);tabs.add(tab);
         webContainer.addView(tab.view,0,new FrameLayout.LayoutParams(-1,-1));
         return tab;
+    }
+    private void restoreTabs(){
+        String raw=getSharedPreferences("browser_tabs",MODE_PRIVATE).getString("session","");
+        TabSession session=TabSession.decode(raw);
+        savedTabSession=raw;
+        for(TabSession.Entry entry:session.entries){
+            BrowserTab tab=createTab(entry.protectedMode);
+            if(tab==null)break;
+            tab.page=entry.url;tab.title=entry.title;tab.overlayProtection=entry.overlayProtection;
+            tab.guard.setInternalBlocked(entry.internalBlocked,entry.url);
+            authorizeNavigation(tab,entry.url);
+            // Background pages do not generate requests or run scripts until selected.
+            tab.restorePending=true;
+        }
+        if(tabs.isEmpty())openTab(null);
+        else selectTab(tabs.get(Math.min(session.active,tabs.size()-1)));
+    }
+    private void saveTabSession(boolean immediate){
+        if(closed||tabs.isEmpty())return;
+        ArrayList<TabSession.Entry> state=new ArrayList<>();
+        int selected=0;
+        for(BrowserTab tab:tabs){
+            if(tab.closed)continue;
+            if(tab==activeTab)selected=state.size();
+            boolean valid=MediaClassifier.https(tab.page);
+            state.add(new TabSession.Entry(valid?tab.page:HOME_URL,valid?tab.title:"",
+                !valid||tab.guard.userEnabled(),valid&&tab.guard.internalBlocked(),!valid||tab.overlayProtection));
+        }
+        String encoded=new TabSession(state,selected).encode();
+        if(!immediate&&encoded.equals(savedTabSession))return;
+        android.content.SharedPreferences.Editor edit=getSharedPreferences("browser_tabs",MODE_PRIVATE).edit().putString("session",encoded);
+        // Structural changes and lifecycle checkpoints are durable before returning.
+        if(immediate){
+            if(edit.commit())savedTabSession=encoded;
+        }else{edit.apply();savedTabSession=encoded;}
     }
     private void openTab(String url) {
         BrowserTab tab=createTab(true);
         if(tab==null){toast("Maximal "+MAX_TABS+" Tabs.");return;}
-        selectTab(tab);
         String target=url!=null&&MediaClassifier.https(url)?url:HOME_URL;
-        authorizeNavigation(tab,target);tab.page=target;address.setText(target);tab.view.loadUrl(target);
+        authorizeNavigation(tab,target);tab.page=target;
+        selectTab(tab);tab.view.loadUrl(target);
     }
 
     private void selectTab(BrowserTab tab) {
@@ -1377,6 +1432,10 @@ public class MainActivity extends Activity {
         }
         clearGlassBackdrops();activeTab=tab;web=tab.view;web.setVisibility(View.VISIBLE);if(!paused)web.onResume();
         address.setText(tab.page);address.clearFocus();
+        if(tab.restorePending){
+            tab.restorePending=false;authorizeNavigation(tab,tab.page);tab.view.loadUrl(tab.page);
+        }
+        saveTabSession(true);
         show("browser");refreshTabs();refreshControls();updateResults();scan();
     }
 
@@ -1391,7 +1450,7 @@ public class MainActivity extends Activity {
         if(wasActive){
             if(tabs.isEmpty())openTab(null);
             else selectTab(tabs.get(Math.min(index,tabs.size()-1)));
-        }else refreshTabs();
+        }else{saveTabSession(true);refreshTabs();}
         if(reopen&&!overviewVisible())showTabOverview();
     }
 
@@ -1525,8 +1584,8 @@ public class MainActivity extends Activity {
                 if(!closed&&!tab.closed)handler.post(()->{if(!closed&&!tab.closed)closeTab(tab);});
             }
             @Override public void onReceivedTitle(WebView w,String title){
-                if(tab.closed)return;
-                tab.title=title==null?"":title;refreshTabs();
+                if(tab.closed||tab.restorePending)return;
+                tab.title=title==null?"":title;saveTabSession(false);refreshTabs();
             }
             @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
             @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result){if(vr!=null&&tab!=activeTab){result.cancel();return true;}nativeDialogMode();return false;}
@@ -1544,6 +1603,7 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
                 String url=req.getUrl().toString();
                 if(!req.isForMainFrame())return !MediaClassifier.https(url);
+                if(tab.restorePending)return true;
                 if(tab.guard.allowsPopup()&&"about:blank".equals(url))return false;
                 identifyOpenedPopup(tab,url);
                 if(!tab.guard.allowMainFrame(url,req.isRedirect())){
@@ -1573,7 +1633,7 @@ public class MainActivity extends Activity {
                 return null;
             }
             @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){
-                if(tab.closed)return;
+                if(tab.closed||tab.restorePending)return;
                 if(tab.guard.allowsPopup()&&"about:blank".equals(url))return;
                 identifyOpenedPopup(tab,url);
                 if(!tab.guard.allowMainFrame(url,false)&&exceptions.contains(url)){
@@ -1594,22 +1654,22 @@ public class MainActivity extends Activity {
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
                 if(tab==activeTab)cancelWebContext();
-                tab.guard.started(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;tab.pageBackground=0;
+                tab.guard.started(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.generation++;if(!url.equals(tab.page))tab.title="";tab.page=url;tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;tab.pageBackground=0;saveTabSession(false);
                 if(tab==activeTab){clearGlassBackdrops();collapseChrome(false);if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
             }
             @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
-                if(tab.closed||!MediaClassifier.https(url)||!tab.guard.allowMainFrame(url,false))return;
-                tab.guard.visited(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.page=url;
+                if(tab.closed||tab.restorePending||!MediaClassifier.https(url)||!tab.guard.allowMainFrame(url,false))return;
+                tab.guard.visited(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.page=url;saveTabSession(false);
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
             @Override public void onPageCommitVisible(WebView w,String url){
-                if(!tab.closed && tab.guard.allowMainFrame(url,false))scanOverlays(tab);
+                if(!tab.closed&&!tab.restorePending&&tab.guard.allowMainFrame(url,false))scanOverlays(tab);
             }
             @Override public void onPageFinished(WebView w,String url){
-                if(tab.closed)return;
+                if(tab.closed||tab.restorePending)return;
                 if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
-                    tab.guard.finished(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.recovering=false;tab.page=url;
+                    tab.guard.finished(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.recovering=false;tab.page=url;saveTabSession(false);
                     if(tab!=activeTab)scanOverlays(tab);
                     if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();readPageTint(tab);}
                 }
@@ -2026,13 +2086,13 @@ public class MainActivity extends Activity {
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
         });
         protectionSwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection||tab.closed||tab.guard.websiteProtected())return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;refreshControls();
+            if(bindingProtection||tab.closed||tab.guard.websiteProtected())return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;saveTabSession(false);refreshControls();
         });
         internalSwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection||tab.closed)return;tab.guard.setInternalBlocked(enabled,tab.page);tab.recovering=false;refreshControls();
+            if(bindingProtection||tab.closed)return;tab.guard.setInternalBlocked(enabled,tab.page);tab.recovering=false;saveTabSession(false);refreshControls();
         });
         overlaySwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection||tab.closed)return;tab.overlayProtection=enabled;
+            if(bindingProtection||tab.closed)return;tab.overlayProtection=enabled;saveTabSession(false);
             if(!enabled)tab.hiddenOverlays=0;refreshProtectionSwitches(tab);scanOverlays(tab);
         });
         refreshProtectionSwitches(tab);
@@ -3440,7 +3500,7 @@ public class MainActivity extends Activity {
         else handler.removeCallbacks(hideNativeStatus);
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
-    @Override protected void onPause(){paused=true;nativeStatusAnimation=null;imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
+    @Override protected void onPause(){saveTabSession(true);paused=true;nativeStatusAnimation=null;imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
         if(floatingTools!=null&&(vrSetupPanel==null||!vrSetupPanel.externalPending()))setToolsExpanded(false);
         for(View panel:new View[]{browserPanel,playerPanel})chromeMotion.resetReveal(panel);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null)video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if(downloadsVisible())downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}else restoreVideoPosition();}

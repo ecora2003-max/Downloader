@@ -10,6 +10,7 @@ final class NavigationGuard {
     private String anchor = "";
 
     boolean enabled() { return enabled || websiteProtected; }
+    boolean userEnabled() { return enabled; }
     boolean websiteProtected(){return websiteProtected;}
     void setWebsiteProtection(boolean value){websiteProtected=value;}
     boolean allowsPopup() { return !enabled(); }
