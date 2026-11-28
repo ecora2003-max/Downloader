@@ -17,6 +17,10 @@ final class LiquidPaletteCheck {
         check(LiquidPalette.withAlpha(0xff123456,239)==0xef123456,"alpha");
         check(LiquidPalette.mix(base,0xff000000,-1f)==base,"clamp below");
         check(LiquidPalette.mix(base,0xff000000,2f)==0xff000000,"clamp above");
+        check(!LiquidPalette.isLight(0xff202124),"Google dark page: light system icons");
+        check(LiquidPalette.isLight(0xffc4dbf3),"ice glass: dark system icons");
+        check(!LiquidPalette.isLight(0xff000000),"black system background");
+        check(LiquidPalette.isLight(0xffffffff),"white system background");
         System.out.println("LiquidPalette: "+count+" checks passed");
     }
 }

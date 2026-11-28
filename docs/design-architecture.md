@@ -55,3 +55,12 @@ Die 1.0-Layoutfarben werden durch ein eigenes leichtes Glassystem ersetzt; die S
 3. Werkzeuge öffnen/schließen und schnelle Schutzschalter mit Schutzcenter vergleichen. Prüfen, dass Seitenwechsel und Aktualisierungen die Schutzlogik nicht verändern.
 4. Medien und Downloads, Vorschau für lokale Dateien, Anzeige unbekannter/fehlender Vorschaubilder, bestätigter Abbruch, Player und Vollbild.
 5. Bildrate, thermische Last und Systemanimationen. Bei deaktivierten Animationen kein Menü-Fade/Scale.
+
+## 1.4.2 – Präzisierung nach Geräte-Screenshots
+- Das helle Referenzdesign ist der feste UI-Stil (#C4DBF3, #E6F1FF, #10263C, #1966C9); Dark Mode der Webseiten wird davon getrennt.
+- Das Fenster zeichnet Edge-to-edge. Statusleisten-Hintergrund stammt aus der aktuellen Seite bzw. der Eisglas-Fläche; Status-/Navigationsfarben sind transparent und Symbolkontrast wird aus dem geparsten Seitenhintergrund bestimmt. Displayaussparungen und IME bleiben bei den bedienbaren Elementen berücksichtigt.
+- Der Browserinhalt füllt den Bildschirm hinter der frei positionierten Adresskapsel. Ein reversibler Kompaktmodus macht überdeckte Links zugänglich; Werkzeugmenü und Browserleiste reservieren keinen starren Balken. Interne Listen behalten sichere Inhaltsabstände.
+- Alle eigenen UI-Flächen nutzen einen abgestuften Eisglas-Hintergrund und helle, feine Lichtkanten. Für Browserkapsel/Menü werden nach einer Ruhezeit maximal 60×46 Pixel große Ausschnitte der jeweils aktuellen WebView im RAM gehalten. Bei Tab-/Seitenwechsel, Scrollen/Pause und Videovollbild werden die Ausschnitte verworfen. Keine Übertragung, Speicherung oder kontinuierliche Aufzeichnung; keine physikalische Brechung. Statischer Shader ist jederzeit der Rückfall.
+- Tab-Übersicht: kleine Zählerkapsel, Karten mit oberem Seitenausschnitt ohne erfundene Vorschauen, markierter aktiver Tab, freistehende runde Plusaktion.
+- HTML- und lokale Video-Vollbilder nutzen die gemeinsame immersive Systemleistensteuerung; Android kann die Systemleisten weiterhin kurz per Randgeste zeigen. Originalseitenverhältnis wird nicht geändert.
+- Abnahme: Pixel mit Gestennavigation im Hell-/Dunkelmodus, Drei-Tasten-Navigation, Tastatur öffnen/schließen, Querformat/Displayaussparung, Scrollen bis zum Fußbereich mit reduzierter Kapsel, Tabansicht, Rückkehr aus beiden Vollbildarten; Shader-Fallback auf Android 8–12 prüfen.

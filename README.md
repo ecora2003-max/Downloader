@@ -116,3 +116,10 @@ Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Int
 - Glaskarten für Tab-Vorschauen, Medien und Downloads, gemeinsame Download-/Medien-Umschaltung. Vorschaubilder ausschließlich abgeschlossener lokaler Video-/Bilddownloads ab API 29 asynchron über Androids ContentResolver, flüchtiger, beschränkter Cache mit Datei-Icon als Rückfall.
 - Bestehende Download-Bestätigung, Dateiöffnen/-abbruch, Kontextmenüs, Tab-Logik, Website-Ausnahmen, WebView-Härtung, Netzwerkfilter und automatische Blocklisten-Aktualisierung bleiben erhalten. Laufende Downloads lassen sich weiterhin abbrechen (kein neuer Pause-Mechanismus).
 - Neue JVM-Prüfung: `tools/LiquidPaletteCheck.java`. Geräteabnahme von Glas-Shadern, Layout, Animationen, Vorschaubildern und Gesten steht aus.
+
+## 1.4.2 – Ice Glass / Edge-to-edge
+- Helle Eisglas-Oberfläche gemäß Designentwurf, unabhängig vom System-Dunkelmodus. Webseiten behalten ihren eigenen Farbstil und die systemabhängige WebView-Darstellung.
+- Transparente Status- und Gestenleisten; Seitenhintergrund läuft ohne blaue Balken bis an die Displaykante. Adresskapsel und getrennte Schutz-/Medienabzeichen schweben über dem Inhalt. Ein Abwärtsscrollen oder langes Drücken des Werkzeug-Symbols reduziert die Kapsel; Aufwärtsscrollen oder Antippen des kleinen Pfeils zeigt sie wieder. Tastatur, Aussparungen und Seitenwechsel berücksichtigen native Insets.
+- Mehrschichtiger, weicher Eisblau-Hintergrund, hellere Glanzkanten und kleine flüchtige, stark herunterskalierte WebView-Ausschnitte hinter der Kapsel und dem Menü nach Ruhephasen. Keine dauerhaft laufende Capture-Schleife und keine neuen Berechtigungen; bei nicht darstellbarem Hintergrund bleibt der statische Glasverlauf.
+- Vollbildvideos verwenden die immersive Systemleistensteuerung; nach Ende wird das normale Layout wiederhergestellt. Tabkarten zeigen den oberen Ausschnitt der echten Seite, runde Glas-Plusaktion und subtil markierten aktiven Tab.
+- Schutz-, Navigations- und Downloadentscheidungen unverändert. Die Farb- und Logiktests ersetzen nicht die visuelle Abnahme auf einem realen Android-Gerät.
