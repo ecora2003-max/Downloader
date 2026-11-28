@@ -2,9 +2,11 @@ package com.ecora.downloader;
 
 /** One bounded scroll step; does not emulate a click or move an inactive page. */
 final class VrScrollPolicy {
+    static final float STEP_FRACTION=.20f;
+    static final int ANIMATION_MS=180;
     static int step(int direction,int viewport){
         if(direction==0||viewport<=0)return 0;
-        return (direction<0?-1:1)*Math.max(1,Math.round(viewport*.62f));
+        return (direction<0?-1:1)*Math.max(1,Math.round(viewport*STEP_FRACTION));
     }
     /** Fallback for pages that scroll inside a DOM container rather than the root WebView. */
     static String webFallback(int direction){
@@ -13,7 +15,7 @@ final class VrScrollPolicy {
             "function move(e){if(!e||e.clientHeight<=0)return false;"+
             "var max=e.scrollHeight-e.clientHeight,top=e.scrollTop;"+
             "if(max<=1||(d>0?top>=max-1:top<=0))return false;"+
-            "var by=d*Math.max(1,Math.round(e.clientHeight*.62));"+
+            "var by=d*Math.max(1,Math.round(e.clientHeight*"+STEP_FRACTION+"));"+
             "try{e.scrollBy({top:by,behavior:'smooth'});}catch(err){e.scrollTop=top+by;}return true;}"+
             "function scrollDoc(doc,depth){var w=doc.defaultView;if(!w||depth>3)return false;"+
             "var root=doc.scrollingElement||doc.documentElement||doc.body;"+
