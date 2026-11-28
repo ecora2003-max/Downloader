@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
         lastImmersive=null;candidate.start();
         if(vr!=null)updateSystemBars();
     }
-    /** Native scroll targets take precedence over browser touch gestures. */
+    /** Scroll the active target directly; never re-enter shell touch dispatch for a browser page. */
     private boolean scrollVrPanel(int direction){
         if(vr==null||direction==0)return false;
         if(toolsExpanded&&floatingTools!=null){
@@ -114,7 +114,38 @@ public class MainActivity extends Activity {
         if("media".equals(selectedTab)&&results!=null&&results.getParent() instanceof ScrollView){
             ScrollView scroll=(ScrollView)results.getParent();scroll.smoothScrollBy(0,VrScrollPolicy.step(direction,scroll.getHeight()));return true;
         }
-        return false; // keep the original WebView gesture, including page-specific scroll containers
+        if(browsing()){
+            if(activeTab!=null&&web!=null&&!immersive()&&web.isShown())scrollVrWeb(activeTab,direction);
+            return true;
+        }
+        // Other app panels have no scrollable content.
+        return true;
+    }
+    private long vrWebScrollSerial;
+    private boolean vrScrollCurrent(VrSession session,BrowserTab tab,int generation,long serial){
+        return !closed&&!paused&&vr==session&&session.isReady()&&browsing()&&!overviewVisible()
+            &&!toolsExpanded&&!immersive()&&activeTab==tab&&!tab.closed&&tab.generation==generation
+            &&serial==vrWebScrollSerial&&tab.view.isShown();
+    }
+    private void scrollVrWeb(BrowserTab tab,int direction){
+        final VrSession session=vr;
+        final int generation=tab.generation;
+        final long serial=++vrWebScrollSerial;
+        final WebView view=tab.view;
+        int before=view.getScrollY();
+        // pageDown/pageUp use Chromium's own scroll range and scrolling animation.
+        boolean nativeScroll=direction>0?view.pageDown(false):view.pageUp(false);
+        if(!nativeScroll){
+            if(vrScrollCurrent(session,tab,generation,serial))
+                view.evaluateJavascript(VrScrollPolicy.webFallback(direction),null);
+        }else{
+            // Some WebViews report success before their reparented surface actually scrolls.
+            // Only fall back if the current tab's position has not changed and no newer command exists.
+            handler.postDelayed(()->{
+                if(vrScrollCurrent(session,tab,generation,serial)&&view.getScrollY()==before)
+                    view.evaluateJavascript(VrScrollPolicy.webFallback(direction),null);
+            },380);
+        }
     }
     private static View findVrScrollView(View v){
         if(v==null||v.getVisibility()!=View.VISIBLE)return null;
