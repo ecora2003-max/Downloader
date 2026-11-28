@@ -102,7 +102,7 @@ Im **Netzwerkprotokoll** werden Blockierungen appweit nach Host und Grund gruppi
 
 Die beiden bisherigen Quellen (Steven Black und AdAway) werden standardmäßig über einen netzwerkgebundenen, über Neustarts erhaltenen Android-Job ungefähr täglich geladen. Beim App-Start wird ein überfälliges Update zusätzlich eingeplant. Android kann Hintergrundaufgaben wegen Akku-, Daten- und Systembeschränkungen verschieben; nach einer erzwungenen Beendigung erfolgt die Neuplanung beim nächsten Start.
 
-Im **Schutzcenter → Blocklisten** stehen der letzte erfolgreiche Aktualisierungszeitpunkt, Anzahl der Regeln, Status, ein dauerhaft gespeicherter Automatikschalter und **Jetzt aktualisieren** zur Verfügung. Manuelle Updates funktionieren auch bei deaktivierter Automatik. Die Aktualisierung ist vom eigentlichen Netzwerkblocker unabhängig; Freigaben, andere Schalter und Navigationsprotokolle bleiben erhalten.
+Im **Schutzcenter → Netzwerkprotokoll (lange drücken)** stehen der letzte erfolgreiche Aktualisierungszeitpunkt, Anzahl der Regeln, Status, ein dauerhaft gespeicherter Automatikschalter und **Jetzt aktualisieren** zur Verfügung. Manuelle Updates funktionieren auch bei deaktivierter Automatik. Die Aktualisierung ist vom eigentlichen Netzwerkblocker unabhängig; Freigaben, andere Schalter und Navigationsprotokolle bleiben erhalten.
 
 Die Downloadziele sind fest vorgegeben und verwenden HTTPS mit normaler Zertifikatsprüfung, ohne Weiterleitungen, WebView-Cookies oder Webseitenadressen. Es werden nur die beiden Hostlisten geladen. Größen- und Zeitgrenzen, HTTP-Status, vollständige Antwort, UTF-8, Quellenkennung, Host-Syntax und Mindestanzahl der Einträge werden geprüft. Bei einem auffälligen Rückgang der Anzahl (unter die Hälfte der vorhandenen oder mitgelieferten Liste) wird das Update abgelehnt. Beide Quellen müssen erfolgreich sein; das neue Regelset wird gemeinsam und mit Prüfsummen atomar gespeichert und erst danach aktiviert. Bei Fehlern bleiben die bisherigen Regeln aktiv, bei unlesbarer lokaler Sicherung die mitgelieferten Listen. Die Prüfsummen erkennen lokale Beschädigung, authentifizieren nicht die Aussagen der Quellen. Die Listen bleiben kuratierte Filter und kein vollständiger Schadsoftware-Schutz. Neu sind die normalen Android-Berechtigungen für Netzstatus und Aufgabenplanung über Neustarts, ohne Berechtigungsdialog.
 
@@ -218,3 +218,18 @@ Das Werkzeugmenü enthält eine einzige Blase mit Seitenschutz, Netzwerkfilter,
 Schutzcenter, VR und Lesezeichen. Beim Öffnen der Blasen werden die übrigen
 Glasflächen weich transparenter. Videos und lokale Dateien werden weiterhin
 im integrierten Player geöffnet, der eigene Schließen- und VR-Tasten hat.
+
+### 1.7.7: Schutzcenter und visuelle Hierarchie
+
+Langes Drücken des linken Notch-Symbols schaltet den Seitenschutz des
+aktuellen Tabs um; kurzes Drücken öffnet weiterhin das Schutzcenter.
+Die wirklichen blockierten Navigationsversuche (seit dem letzten Leeren)
+und die blockierten Netzwerkanfragen sind getrennt. Das Schutzcenter beginnt
+mit beiden Protokollen, gefolgt von den Schutzschaltern. Der Schalter für
+interne Seitenwechsel verwendet jetzt die blockierende Einstellung:
+An blockiert interne Wechsel, solange Seitenschutz aktiv ist.
+Die Blocklisten-Kachel entfällt; ihre Wartung bleibt per langem Drücken
+auf das Netzwerkprotokoll zugänglich. Die automatische Aktualisierung
+bleibt unverändert. Beim Öffnen beider Notch-Blasen treten Browserinhalt
+und externe Bedienelemente animiert zurück; die untere Browserleiste
+bleibt etwas besser lesbar als zuvor.
