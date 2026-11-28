@@ -140,6 +140,8 @@ public class MainActivity extends Activity {
     private android.graphics.Rect topCameraCutout;
     private View statusCameraGap;
     private int statusVisualBottomInset;
+    private BrowserStatusOverlay browserStatus;
+    private final BrowserChromeMotion chromeMotion=new BrowserChromeMotion();
     private Button collapsedChrome;
     private boolean chromeCollapsed;
     private Boolean lastImmersive;
@@ -175,13 +177,16 @@ public class MainActivity extends Activity {
                 c.setSystemBarsAppearance(light?mask:0,mask);
                 c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 if(lastImmersive==null||lastImmersive!=full){
-                    if(full)c.hide(android.view.WindowInsets.Type.systemBars());else c.show(android.view.WindowInsets.Type.systemBars());
+                    // Own the top status area, while leaving Android's bottom navigation intact.
+                    c.hide(android.view.WindowInsets.Type.statusBars());
+                    if(full)c.hide(android.view.WindowInsets.Type.navigationBars());
+                    else c.show(android.view.WindowInsets.Type.navigationBars());
                     lastImmersive=full;
                 }
             }
-        }else getWindow().getDecorView().setSystemUiVisibility(layoutFlags()|(full?
-            View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:
-            (light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)));
+        }else getWindow().getDecorView().setSystemUiVisibility(layoutFlags()|
+            View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
+            (full?View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:(light?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0)));
     }
     private void installInsets(){
         appRoot.setOnApplyWindowInsetsListener((v,insets)->{
@@ -236,15 +241,30 @@ public class MainActivity extends Activity {
         }
         for(View panel:new View[]{mediaPanel,downloadsPanel})if(panel!=null)margins(panel,safeLeft,safeTop,safeRight,bottom+dp(66));
         if(playerPanel!=null)margins(playerPanel,full?0:safeLeft,full?0:safeTop,full?0:safeRight,full?0:bottom+dp(66));
-        if(floatingStatus!=null){
-            layoutStatusIsland();
-            floatingStatus.setVisibility(!full&&browser&&!overviewVisible()&&!chromeCollapsed?View.VISIBLE:View.GONE);
-        }
+        if(floatingStatus!=null)layoutStatusIsland();
+        applyStatusVisibility();
         if(floatingTools!=null)margins(floatingTools,safeLeft+dp(8),safeTop+dp(8),safeRight+dp(12),bottom+dp(66));
         if(tabOverview!=null)tabOverview.setPadding(safeLeft+dp(14),safeTop+dp(10),safeRight+dp(14),bottom+dp(12));
-        topToolbar.setVisibility(full||overviewVisible()||browser&&chromeCollapsed?View.GONE:View.VISIBLE);
+        boolean animate=animateChrome();
+        chromeMotion.visible(topToolbar,!full&&!overviewVisible()&&!(browser&&chromeCollapsed),dp(9),animate);
         requestGlassRefresh();
-        if(collapsedChrome!=null)collapsedChrome.setVisibility(!full&&!overviewVisible()&&browser&&chromeCollapsed?View.VISIBLE:View.GONE);
+        chromeMotion.visible(collapsedChrome,!full&&!overviewVisible()&&browser&&chromeCollapsed,dp(6),animate);
+    }
+    private boolean animateChrome(){
+        return vr==null&&!immersive()&&!paused&&appRoot!=null&&appRoot.isLaidOut();
+    }
+    private boolean watchingVideo(){
+        if(immersive())return true;
+        if("player".equals(selectedTab)&&playerReady&&video!=null&&video.isPlaying())return true;
+        if(browsing()&&activeTab!=null){
+            for(Item item:activeTab.items.values())if(item.playing)return true;
+        }
+        return false;
+    }
+    private void applyStatusVisibility(){
+        boolean playing=watchingVideo(),animate=animateChrome();
+        chromeMotion.visible(browserStatus,BrowserChromePolicy.showStatus(vr!=null,playing),-dp(4),animate);
+        chromeMotion.visible(floatingStatus,BrowserChromePolicy.showCounters(playing,browsing(),overviewVisible(),chromeCollapsed),-dp(5),animate);
     }
     private void collapseChrome(boolean collapse){
         if(chromeCollapsed==collapse)return;chromeCollapsed=collapse;scrollDelta=0;applyEdgeLayout();
@@ -262,7 +282,7 @@ public class MainActivity extends Activity {
         if(scrollDelta>dp(26))collapseChrome(true);
         else if(scrollDelta<-dp(24))collapseChrome(false);
     }
-    private GlassDrawable chromeGlass, historyGlass, actionsGlass, statusGlass;
+    private GlassDrawable chromeGlass, historyGlass, actionsGlass;
     private LinearLayout historyTile, addressTile, actionsTile;
     private LinearLayout secondaryNav;
     private LinearLayout floatingStatus;
@@ -496,6 +516,8 @@ public class MainActivity extends Activity {
         buildBrowser();buildFloatingTools();buildMedia();buildPlayer();buildDownloads();
         floatingStatus.bringToFront();floatingTools.bringToFront();
         buildTabOverview();
+        browserStatus=new BrowserStatusOverlay(this);browserStatus.setElevation(dp(24));
+        appRoot.addView(browserStatus,new FrameLayout.LayoutParams(-1,dp(48),Gravity.TOP));
         appRoot.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
         appRoot.requestFocus();openTab(null);installInsets();updateSystemBars();
         handler.postDelayed(poll,1000);
@@ -514,7 +536,7 @@ public class MainActivity extends Activity {
     private Button iconButton(String icon,String description,int size){
         Button b=new IconOnlyButton();b.setContentDescription(description);b.setPadding(0,0,0,0);
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,42)),null,shape(Color.WHITE,0,22)));
-        setIcon(b,icon,TEXT,size,false);return b;
+        setIcon(b,icon,TEXT,size,false);BrowserChromeMotion.press(b);return b;
     }
     private void setIcon(Button b,String icon,int color,int size,boolean above){
         UiIcon d=new UiIcon(icon,color,dp(size));
@@ -543,27 +565,28 @@ public class MainActivity extends Activity {
         int outerWidth=2*side+gap;
         // Only use an actual central punch-hole with room for native clock and battery icons.
         // Side cutouts, landscape, narrow windows and devices without a cutout use the safe pill.
-        boolean around=camera!=null&&width>=dp(340)&&safeLeft==0&&safeRight==0
+        boolean around=vr==null&&camera!=null&&width>=dp(340)&&safeLeft==0&&safeRight==0
                 &&Math.abs(camera.centerX()-width/2)<=dp(18)&&camera.width()<=dp(52)
                 &&camera.centerX()-outerWidth/2>=dp(100)&&width-camera.centerX()-outerWidth/2>=dp(100);
         int left=around?camera.centerX()-outerWidth/2:Math.max(safeLeft,(width-2*side+safeLeft-safeRight)/2);
         int top=around?Math.max(0,camera.centerY()-dp(17)):safeTop+dp(5);
-        // Leave a lower touch area outside System UI. Android owns gestures in the status bar itself.
-        int height=around?Math.max(dp(34),safeTop+dp(20)-top):dp(34);
-        int padBottom=around?Math.max(0,height-2*(camera.centerY()-top)):0;
+        // Android's native top bar is hidden; the camera-aligned shortcuts can receive taps.
+        // Preserve their exact optical centre, with a generous transparent touch target.
+        int height=around?BrowserChromePolicy.cameraHeight(dp(44),camera.centerY(),top):dp(44);
+        int padBottom=around?BrowserChromePolicy.cameraBottomPadding(height,camera.centerY(),top):0;
+        if(browserStatus!=null){
+            int center=around?camera.centerY():safeTop>dp(32)?safeTop+dp(16):Math.max(dp(16),safeTop/2);
+            browserStatus.position(safeLeft,safeRight,center);
+        }
         outerWidth=around?outerWidth:2*side;
         FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)floatingStatus.getLayoutParams();
         if(p.width!=outerWidth||p.height!=height||p.gravity!=(Gravity.TOP|Gravity.LEFT)||p.leftMargin!=left||p.topMargin!=top){
             p.width=outerWidth;p.height=height;p.gravity=Gravity.TOP|Gravity.LEFT;
             p.setMargins(left,top,0,0);floatingStatus.setLayoutParams(p);
         }
-        // Keep exactly the existing icon alignment and lower touch targets, but end the
-        // visible glass at the symmetric capsule around the camera and its counters.
+        // Only the icons and counters are visible; no permanent surrounding glass.
         if(statusVisualBottomInset!=padBottom){
             statusVisualBottomInset=padBottom;
-            floatingStatus.setBackground(new android.graphics.drawable.InsetDrawable(statusGlass,0,0,0,padBottom));
-            floatingStatus.setPadding(0,0,0,0);
-            statusGlass.setBackdrop(null);
             for(Button button:new Button[]{blockedLabel,mediaCounter})setStatusRipple(button,padBottom);
         }
         for(Button button:new Button[]{blockedLabel,mediaCounter}){
@@ -588,8 +611,6 @@ public class MainActivity extends Activity {
     private void buildFloatingTools(){
         // The browser's two small status shortcuts do not reserve any document height.
         floatingStatus=horizontal();floatingStatus.setGravity(Gravity.CENTER);floatingStatus.setElevation(dp(2));
-        statusGlass=glass(LiquidPalette.materialTint(CARD,CARD,BG,dark,false),18,true,false);
-        floatingStatus.setBackground(new android.graphics.drawable.InsetDrawable(statusGlass,0,0,0,0));
         floatingStatus.setPadding(0,0,0,0);
         FrameLayout.LayoutParams status=new FrameLayout.LayoutParams(-2,dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         status.setMargins(dp(8),dp(6),dp(8),0);content.addView(floatingStatus,status);
@@ -662,34 +683,39 @@ public class MainActivity extends Activity {
     }
     private void setToolsExpanded(boolean enabled){
         if(toolsPanel==null)return;
-        toolsExpanded=enabled;floatingTools.animate().cancel();
+        toolsExpanded=enabled;
         setIcon(foldButton,enabled?"close":"more",TEXT,22,false);
         foldButton.setContentDescription(enabled?"Werkzeuge einklappen":"Werkzeuge ausklappen");
-        if(!enabled){if(menuGlass!=null)menuGlass.setBackdrop(null);floatingTools.setVisibility(View.GONE);floatingTools.setAlpha(1f);floatingTools.setScaleX(1f);floatingTools.setScaleY(1f);return;}
-        collapseChrome(false);updateQuickControls();floatingTools.setVisibility(View.VISIBLE);floatingTools.bringToFront();
-        requestGlassRefresh();
-        if(ValueAnimator.areAnimatorsEnabled()){
-            floatingTools.setPivotX(floatingTools.getWidth());floatingTools.setPivotY(floatingTools.getHeight());
-            floatingTools.setAlpha(.45f);floatingTools.setScaleX(.94f);floatingTools.setScaleY(.94f);
-            floatingTools.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(175).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
-        }
+        if(!enabled){if(menuGlass!=null)menuGlass.setBackdrop(null);chromeMotion.visible(floatingTools,false,dp(8),animateChrome());return;}
+        collapseChrome(false);updateQuickControls();floatingTools.bringToFront();
+        chromeMotion.visible(floatingTools,true,dp(8),animateChrome());requestGlassRefresh();
     }
     private void refreshChromeTint(){
         if(chromeGlass==null)return;
         int hint=!browsing()||activeTab==null||activeTab.themeHint==0?CARD:activeTab.themeHint;
         int behind=browsing()?pageBackground():BG;
         int tint=LiquidPalette.materialTint(CARD,hint,behind,dark,false);
-        for(GlassDrawable tile:new GlassDrawable[]{historyGlass,chromeGlass,actionsGlass,statusGlass}){
+        for(GlassDrawable tile:new GlassDrawable[]{historyGlass,chromeGlass,actionsGlass}){
             if(tile!=null)tile.updateTint(tint);
         }
         if(menuGlass!=null)menuGlass.updateTint(LiquidPalette.materialTint(CARD,hint,behind,dark,true));
         if(collapsedChrome!=null&&collapsedChrome.getBackground() instanceof GlassDrawable)
             ((GlassDrawable)collapsedChrome.getBackground()).updateTint(tint);
         if(browserPanel!=null)browserPanel.setBackgroundColor(pageBackground());
-        updateSystemBars();
+        int statusInk=LiquidPalette.isLight(browsing()&&!overviewVisible()?pageBackground():BG)?Color.BLACK:Color.WHITE;
+        if(browserStatus!=null)browserStatus.setInk(statusInk);
+        if(blockedLabel!=null&&mediaCounter!=null){
+            blockedLabel.setTextColor(statusInk);mediaCounter.setTextColor(statusInk);
+            blockedLabel.setShadowLayer(dp(1),0,0,statusInk==Color.WHITE?0x70000000:0x70ffffff);
+            mediaCounter.setShadowLayer(dp(1),0,0,statusInk==Color.WHITE?0x70000000:0x70ffffff);
+            if(activeTab!=null)setIcon(blockedLabel,activeTab.guard.enabled()?"shield":"shield-off",
+                    activeTab.guard.enabled()?(statusInk==Color.WHITE?0xff91bfff:0xff175cac):statusInk,14,false);
+            setIcon(mediaCounter,"film",statusInk,14,false);
+        }
+        applyStatusVisibility();updateSystemBars();
     }
     private void clearGlassBackdrops(){
-        for(GlassDrawable tile:new GlassDrawable[]{historyGlass,chromeGlass,actionsGlass,statusGlass}){
+        for(GlassDrawable tile:new GlassDrawable[]{historyGlass,chromeGlass,actionsGlass}){
             if(tile!=null)tile.setBackdrop(null);
         }
         if(menuGlass!=null)menuGlass.setBackdrop(null);
@@ -724,7 +750,6 @@ public class MainActivity extends Activity {
         // Three bottom tiles share the captured toolbar sample, not each other's material.
         if(target==topToolbar){
             sampleToolbarBackdrop();
-            if(statusGlass!=null)statusGlass.setBackdrop(captureBackdrop(floatingStatus,statusVisualBottomInset));
             return;
         }
         if(glass!=null)glass.setBackdrop(captureBackdrop(target));
@@ -789,14 +814,18 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tabActionParams=new LinearLayout.LayoutParams(-1,dp(74));tabActionParams.topMargin=dp(5);tabOverview.addView(tabActions,tabActionParams);
         appRoot.addView(tabOverview,new FrameLayout.LayoutParams(-1,-1));tabOverview.setVisibility(View.GONE);
     }
-    private boolean overviewVisible(){return tabOverview!=null&&tabOverview.getVisibility()==View.VISIBLE;}
+    private boolean overviewOpen;
+    private boolean overviewVisible(){return overviewOpen;}
     private void showTabOverview(){
         if(activeTab==null||closed)return;
         cancelWebContext();cancelTabSlide();setToolsExpanded(false);
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();
-        capturePreview(activeTab);tabOverview.setVisibility(View.VISIBLE);tabOverview.bringToFront();refreshTabs();applyEdgeLayout();updateSystemBars();
+        capturePreview(activeTab);overviewOpen=true;tabOverview.bringToFront();refreshTabs();
+        chromeMotion.visible(tabOverview,true,dp(6),animateChrome());applyEdgeLayout();refreshChromeTint();
     }
-    private void hideTabOverview(){if(tabOverview!=null){tabOverview.setVisibility(View.GONE);applyEdgeLayout();updateSystemBars();}}
+    private void hideTabOverview(){
+        if(tabOverview!=null){overviewOpen=false;chromeMotion.visible(tabOverview,false,dp(6),animateChrome());applyEdgeLayout();refreshChromeTint();}
+    }
     private void capturePreview(BrowserTab tab){
         if(tab==null||tab.closed||tab.view==null||tab.page.isEmpty()||tab.view.getVisibility()!=View.VISIBLE||browserPanel.getVisibility()!=View.VISIBLE)return;
         int w=tab.view.getWidth(),h=tab.view.getHeight();if(w<=0||h<=0)return;
@@ -828,11 +857,17 @@ public class MainActivity extends Activity {
         setIcon(close,"close",Color.WHITE,17,false);
         GlassDrawable closeCircle=new GlassDrawable(0xb8242427,dp(16),getResources().getDisplayMetrics().density,true,true,false);
         close.setBackground(new android.graphics.drawable.InsetDrawable(closeCircle,dp(6)));
-        close.setOnClickListener(v->closeTab(tab));
+        close.setOnClickListener(v->{
+            if(!animateChrome()||!ValueAnimator.areAnimatorsEnabled()){closeTab(tab);return;}
+            close.setEnabled(false);card.setClickable(false);
+            card.animate().alpha(0f).setDuration(100).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            handler.postDelayed(()->{if(!closed&&!tab.closed&&tabs.contains(tab))closeTab(tab);},100);
+        });
         FrameLayout.LayoutParams closeParams=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT);
         closeParams.setMargins(0,dp(3),dp(3),0);card.addView(close,closeParams);
         if(selected)card.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),18));
         card.setContentDescription(tabTitle(tab)+(selected?", aktiver Tab":""));card.setOnClickListener(v->{hideTabOverview();selectTab(tab);});
+        BrowserChromeMotion.press(card);
         return card;
     }
     private void refreshTabs(){
@@ -1684,12 +1719,11 @@ public class MainActivity extends Activity {
         int duration=playerReady?Math.max(0,video.getDuration()):0,position=playerReady?Math.max(0,video.getCurrentPosition()):0;
         playerSeek.setEnabled(duration>0);playerDuration.setText(formatTime(duration));
         if(!seekingPlayer){playerElapsed.setText(formatTime(position));playerSeek.setProgress(duration>0?(int)(position*1000L/duration):0);}
-        playerFullscreenButton.setEnabled(playerReady);
+        playerFullscreenButton.setEnabled(playerReady);applyStatusVisibility();
     }
     private void setPlayerFullscreen(boolean enabled){
         if(playerFullscreen==enabled)return;playerFullscreen=enabled;
-        setToolsExpanded(false);topToolbar.setVisibility(enabled?View.GONE:View.VISIBLE);
-        floatingStatus.setVisibility(View.GONE);
+        setToolsExpanded(false);
         playerTitle.setVisibility(enabled?View.GONE:View.VISIBLE);localPickerButton.setVisibility(enabled?View.GONE:View.VISIBLE);playerStatus.setVisibility(enabled?View.GONE:View.VISIBLE);
         playerPanel.setPadding(enabled?0:dp(12),enabled?0:dp(18),enabled?0:dp(12),enabled?0:dp(12));
         externalPlayerButton.setVisibility(!enabled&&localPlayerDownloadId>=0?View.VISIBLE:View.GONE);
@@ -2211,20 +2245,27 @@ public class MainActivity extends Activity {
     private void openDownloads(){show("downloads");}
 
     private void show(String tab){
+        boolean destinationChanged=!tab.equals(selectedTab);
         if(!"player".equals(tab)&&playerFullscreen)setPlayerFullscreen(false);
         if(!"browser".equals(tab))cancelWebContext();
         clearGlassBackdrops();selectedTab=tab;setToolsExpanded(false);hideTabOverview();chromeCollapsed=false;scrollDelta=0;
         boolean browsing="browser".equals(tab);
-        topToolbar.setVisibility(playerFullscreen?View.GONE:View.VISIBLE);
         for(View v:new View[]{historyTile,back,forward,address,tabCountButton})v.setVisibility(browsing?View.VISIBLE:View.GONE);
         secondaryNav.setVisibility(browsing?View.GONE:View.VISIBLE);
-        floatingStatus.setVisibility(browsing?View.VISIBLE:View.GONE);
         if(!browsing&&address.hasFocus()){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
         if(!"player".equals(tab)&&video!=null&&video.isPlaying())video.pause();
         browserPanel.setVisibility("browser".equals(tab)?View.VISIBLE:View.GONE);
         mediaPanel.setVisibility("media".equals(tab)?View.VISIBLE:View.GONE);
         playerPanel.setVisibility("player".equals(tab)?View.VISIBLE:View.GONE);
         downloadsPanel.setVisibility("downloads".equals(tab)?View.VISIBLE:View.GONE);
+        if(destinationChanged){
+            View destination="browser".equals(tab)?browserPanel:"media".equals(tab)?mediaPanel:"player".equals(tab)?playerPanel:downloadsPanel;
+            for(View panel:new View[]{browserPanel,mediaPanel,playerPanel,downloadsPanel}){panel.animate().cancel();panel.setAlpha(1f);}
+            // The WebView and native video surfaces stay stable; only ordinary panel UI fades.
+            if(destination!=browserPanel&&destination!=playerPanel&&animateChrome()&&ValueAnimator.areAnimatorsEnabled()){
+                destination.setAlpha(.65f);destination.animate().alpha(1f).setDuration(125).start();
+            }
+        }
         setToolDestination(browserTab,"globe","browser".equals(tab));setToolDestination(mediaTab,"film","media".equals(tab));setToolDestination(playerTab,"play","player".equals(tab));setToolDestination(downloadsTab,"download","downloads".equals(tab));
         floatingStatus.bringToFront();floatingTools.bringToFront();applyEdgeLayout();refreshChromeTint();
         handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);
@@ -2269,12 +2310,16 @@ public class MainActivity extends Activity {
     private Button button(String text,boolean active){
         Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(13);
         b.setMinHeight(0);b.setMinimumHeight(0);b.setMinWidth(0);b.setMinimumWidth(0);
-        b.setPadding(dp(7),0,dp(7),0);styleButton(b,active);return b;
+        b.setPadding(dp(7),0,dp(7),0);styleButton(b,active);BrowserChromeMotion.press(b);return b;
     }
     private void styleButton(Button b,boolean active){
         b.setTextColor(active?ACCENT:TEXT);
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),
             active?glass(glassTint(185),17,true,true):glass(glassTint(140),16,false,false),shape(Color.WHITE,0,15)));
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused){lastImmersive=null;updateSystemBars();}
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
     @Override protected void onPause(){paused=true;if(vr!=null)stopVr(true);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
