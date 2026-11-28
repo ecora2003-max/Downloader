@@ -246,3 +246,19 @@ Freigabegrenzen (genauer HTTPS-Host inkl. Port und www-Variante) bleiben erhalte
 Beide großen Notch-Blasen erhalten eine minimal transparentere Tönung
 (Deckkraft ca. 85,5 % statt 87,8 %), bei unveränderten Symbolen, Texten und
 Hintergrundanimationen.
+
+### 1.8.0: Große Werkzeugblasen
+
+Das Drei-Punkte-Menü enthält nur VR und Lesezeichen. Beide öffnen die große
+Glasfläche mit passendem Pfeil, X und identischer visueller Hierarchie wie die
+Notch-Blasen. Die Werkzeugblase bleibt geöffnet; Schließen stellt ihre normale
+Deckkraft wieder her. Die vollständige VR-Einrichtung und die durchsuchbare
+Lesezeichenliste bleiben verfügbar. Im Schutzcenter wird die Überschrift anhand
+der tatsächlichen Glyphenmitte auf die Winkelhalbierende der linken oberen
+Kachelecke ausgerichtet.
+
+### 1.8.1: Tastatur und Browserleiste
+
+Die unteren Browserkapseln folgen der Tastatur ausschließlich beim Bearbeiten
+der URL. Eingabefelder von Webseiten oder Lesezeichen verschieben die Leiste
+nicht; sie liegt hinter der Tastatur und erscheint beim Schließen wieder.
