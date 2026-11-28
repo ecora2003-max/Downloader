@@ -11,6 +11,8 @@ import android.os.Build;
 final class GlassDrawable extends Drawable {
     private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG), rim=new Paint(Paint.ANTI_ALIAS_FLAG), frosted=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private Bitmap backdrop;
+    private final Path bubble=new Path(),bubbleEdge=new Path();
+    private float pointerX, pointerHeight;
     private final RectF area=new RectF(), edge=new RectF();
     private final float radius, density;
     private final boolean dark, advanced, selected;
@@ -28,6 +30,30 @@ final class GlassDrawable extends Drawable {
         if(backdrop==value)return;
         backdrop=value;updateBackdrop();invalidateSelf();
     }
+    /** Extend the same material and rim into one continuous speech-bubble shape. */
+    void setPointer(float x,float height){
+        if(pointerX==x&&pointerHeight==height)return;
+        pointerX=x;pointerHeight=Math.max(0,height);updateShaders();invalidateSelf();
+    }
+    private void shape(Path path,RectF rect,float corner,float inset){
+        path.reset();
+        float l=rect.left,t=rect.top,r=rect.right,b=rect.bottom;
+        float h=Math.max(0,pointerHeight-inset);
+        float body=b-h;
+        float cr=Math.min(corner,Math.min((r-l)/2,(body-t)/2));
+        cr=Math.max(0,cr);
+        float tip=Math.max(l+inset,Math.min(r-inset,pointerX+area.left));
+        float half=Math.min(density*7f,Math.max(0,(r-l-2*cr)/2));
+        float base=Math.max(l+cr+half,Math.min(r-cr-half,tip));
+        path.moveTo(l+cr,t);path.lineTo(r-cr,t);path.arcTo(r-2*cr,t,r,t+2*cr,-90,90,false);
+        path.lineTo(r,body-cr);path.arcTo(r-2*cr,body-2*cr,r,body,0,90,false);
+        if(h>0&&half>0){
+            path.lineTo(base+half,body);path.lineTo(tip+inset*.3f,b-inset*.2f);
+            path.lineTo(base-half,body);
+        }
+        path.lineTo(l+cr,body);path.arcTo(l,body-2*cr,l+2*cr,body,90,90,false);
+        path.lineTo(l,t+cr);path.arcTo(l,t,l+2*cr,t+2*cr,180,90,false);path.close();
+    }
     private void updateBackdrop(){
         if(backdrop==null||area.isEmpty()){frosted.setShader(null);return;}
         BitmapShader shader=new BitmapShader(backdrop,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
@@ -37,7 +63,7 @@ final class GlassDrawable extends Drawable {
         super.onBoundsChange(b);area.set(b);edge.set(b);float inset=Math.max(.5f,density*.55f);
         edge.inset(inset,inset);updateShaders();updateBackdrop();
     }
-    private float corner(){return Math.max(0,Math.min(radius,Math.min(area.width(),area.height())/2f));}
+    private float corner(){return Math.max(0,Math.min(radius,Math.min(area.width(),area.height()-pointerHeight)/2f));}
     private void updateShaders(){
         if(area.width()<=0||area.height()<=0)return;
         // Clear, lightly tinted material: no broad white fill, no luminous outline.
@@ -53,6 +79,10 @@ final class GlassDrawable extends Drawable {
         rim.setShader(new LinearGradient(area.left,area.top,area.right,area.bottom,edges,
                 new float[]{0,.28f,.73f,1},Shader.TileMode.CLAMP));
         rim.setStrokeWidth(Math.max(.75f,density*(selected?.8f:.65f)));
+        if(pointerHeight>0){
+            shape(bubble,area,corner(),0);
+            shape(bubbleEdge,edge,Math.max(0,corner()-density*.55f),density*.55f);
+        }
         if(advanced&&Build.VERSION.SDK_INT>=33&&!shaderFailed){
             try{
                 if(analytic==null)analytic=Api33.create();
@@ -64,13 +94,19 @@ final class GlassDrawable extends Drawable {
         if(area.width()<=0||area.height()<=0)return;
         Shader fallback=fill.getShader();
         if(analytic!=null&&canvas.isHardwareAccelerated())fill.setShader(analytic);
-        if(backdrop!=null&&frosted.getShader()!=null){frosted.setAlpha(Math.round(alpha*.56f));canvas.drawRoundRect(area,corner(),corner(),frosted);}
+        if(backdrop!=null&&frosted.getShader()!=null){frosted.setAlpha(Math.round(alpha*.56f));if(pointerHeight>0)canvas.drawPath(bubble,frosted);else canvas.drawRoundRect(area,corner(),corner(),frosted);}
         fill.setAlpha(alpha);rim.setAlpha(alpha);
-        canvas.drawRoundRect(area,corner(),corner(),fill);
+        if(pointerHeight>0)canvas.drawPath(bubble,fill);else canvas.drawRoundRect(area,corner(),corner(),fill);
         fill.setShader(fallback);
-        if(edge.width()>0&&edge.height()>0)canvas.drawRoundRect(edge,Math.max(0,corner()-density*.55f),Math.max(0,corner()-density*.55f),rim);
+        if(edge.width()>0&&edge.height()>0){
+            if(pointerHeight>0)canvas.drawPath(bubbleEdge,rim);
+            else canvas.drawRoundRect(edge,Math.max(0,corner()-density*.55f),Math.max(0,corner()-density*.55f),rim);
+        }
     }
-    @Override public void getOutline(Outline outline){if(!getBounds().isEmpty()){outline.setRoundRect(getBounds(),corner());outline.setAlpha(.28f);}}
+    @Override public void getOutline(Outline outline){if(!getBounds().isEmpty()){
+        Rect b=new Rect(getBounds());b.bottom-=Math.round(pointerHeight);
+        if(!b.isEmpty()){outline.setRoundRect(b,corner());outline.setAlpha(.28f);}
+    }}
     @Override public void setAlpha(int a){alpha=a;invalidateSelf();}
     @Override public void setColorFilter(ColorFilter filter){fill.setColorFilter(filter);rim.setColorFilter(filter);invalidateSelf();}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
