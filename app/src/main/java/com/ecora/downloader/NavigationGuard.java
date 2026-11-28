@@ -14,6 +14,8 @@ final class NavigationGuard {
     boolean documentMatches(String target){return sameDocument(anchor,target);}
     String anchor() { return anchor; }
     boolean internalAllowed() { return internalAllowed; }
+    boolean internalBlocked(){return !internalAllowed;}
+    void setInternalBlocked(boolean block,String currentUrl){setInternalAllowed(!block,currentUrl);}
     void setInternalAllowed(boolean value, String currentUrl) {
         internalAllowed = value;
         loading = false;
