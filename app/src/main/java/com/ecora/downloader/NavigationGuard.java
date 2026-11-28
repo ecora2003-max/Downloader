@@ -12,6 +12,16 @@ final class NavigationGuard {
     boolean enabled() { return enabled; }
     boolean allowsPopup() { return !enabled; }
     boolean documentMatches(String target){return sameDocument(anchor,target);}
+    /**
+     * A real tap can request a second window even for an ordinary internal link.
+     * Permit only same-host HTTPS targets in the existing tab; never grant a
+     * script-created window, an external target, or a different port implicitly.
+     */
+    boolean allowCapturedInternal(String source,String target,boolean userGesture){
+        return enabled && internalAllowed && userGesture
+            && MediaClassifier.https(source) && MediaClassifier.https(target)
+            && sameDocument(anchor,source) && sameSiteHost(source,target);
+    }
     String anchor() { return anchor; }
     boolean internalAllowed() { return internalAllowed; }
     boolean internalBlocked(){return !internalAllowed;}
@@ -50,6 +60,11 @@ final class NavigationGuard {
         if (MediaClassifier.https(url) && allowMainFrame(url, false)) {
             anchor = url;
         }
+    }
+
+    /** SPA/history callbacks have no onPageStarted; keep the recovery anchor current. */
+    void visited(String url) {
+        if (allowMainFrame(url,false)) anchor=url;
     }
 
     void finished(String url) {

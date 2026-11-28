@@ -262,3 +262,13 @@ Kachelecke ausgerichtet.
 Die unteren Browserkapseln folgen der Tastatur ausschließlich beim Bearbeiten
 der URL. Eingabefelder von Webseiten oder Lesezeichen verschieben die Leiste
 nicht; sie liegt hinter der Tastatur und erscheint beim Schließen wieder.
+
+### 1.8.2: Interne Seitenwechsel und Pop-ups
+
+Bei deaktivierter Blockierung interner Seitenwechsel werden bewusst angetippte
+Links desselben HTTPS-Hosts (inkl. www-Variante und Port) auch dann im bestehenden
+Tab geöffnet, wenn die Website ein neues Fenster anfordert. Automatische
+Pop-ups, externe Ziele und beliebige Subdomains bleiben geschützt; die
+URL-Erfassung selbst bleibt netzwerk- und skriptfrei. Explizite Website-Freigaben
+und der separate Netzwerkblocker bleiben wirksam. Bei erlaubten History-/SPA-
+Wechseln wird auch die Navigations- und Wiederherstellungsadresse aktualisiert.
