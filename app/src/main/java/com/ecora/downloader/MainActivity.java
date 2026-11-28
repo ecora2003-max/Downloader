@@ -1469,7 +1469,7 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 BlockedLog.Entry entry=recordBlocked(tab,null,"Pop-up");
-                return capturePopup(tab,entry,result);
+                return capturePopup(tab,entry,result,gesture);
             }
             @Override public void onCloseWindow(WebView w){
                 if(!closed&&!tab.closed)handler.post(()->{if(!closed&&!tab.closed)closeTab(tab);});
@@ -1550,7 +1550,7 @@ public class MainActivity extends Activity {
             }
             @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
                 if(tab.closed||!MediaClassifier.https(url)||!tab.guard.allowMainFrame(url,false))return;
-                tab.page=url;
+                tab.guard.visited(url);tab.page=url;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
             @Override public void onPageCommitVisible(WebView w,String url){
@@ -1572,10 +1572,13 @@ public class MainActivity extends Activity {
         return view;
     }
 
-    // A popup is never shown. Probe only the URL reported by WebView; deny all network,
-    // scripts, storage and file access, and dispose the probe promptly.
-    private boolean capturePopup(BrowserTab tab,BlockedLog.Entry entry,android.os.Message result){
+    // Never display or load the popup itself. Resolve only its reported URL in a
+    // networkless probe. A real internal link can be followed in the original tab
+    // if the protection setting allows it; explicit site exceptions still work.
+    private boolean capturePopup(BrowserTab tab,BlockedLog.Entry entry,android.os.Message result,boolean userGesture){
         if(closed||popupProbes.size()>=MAX_PROBES||result==null||!(result.obj instanceof WebView.WebViewTransport))return false;
+        final String source=tab.page;
+        final int sourceGeneration=tab.generation;
         WebView probe=new WebView(this);
         WebSettings settings=probe.getSettings();
         settings.setJavaScriptEnabled(false);settings.setBlockNetworkLoads(true);settings.setDomStorageEnabled(false);
@@ -1595,16 +1598,34 @@ public class MainActivity extends Activity {
                     if(!closed&&!tab.closed&&popupProbes.contains(probe)){
                         tab.log.identify(entry,url);
                         disposeProbe(probe);
-                        if(exceptions.contains(url)&&tab==activeTab&&!paused&&tabs.size()<MAX_TABS){
+                        // A delayed probe must not navigate after a tab/page switch.
+                        boolean current=tab==activeTab&&!paused&&browsing()&&!immersive()
+                            &&tab.generation==sourceGeneration&&source.equals(tab.page);
+                        if(current&&tab.guard.allowCapturedInternal(source,url,userGesture)){
                             tab.log.markAllowed(entry);
+                            refreshControls();refreshLog(tab);
+                            navigateTo(url);
+                        }else if(current&&exceptions.contains(url)&&tabs.size()<MAX_TABS){
+                            tab.log.markAllowed(entry);
+                            refreshControls();refreshLog(tab);
                             openTab(url);
-                        }
-                        refreshLog(tab);
+                        }else refreshLog(tab);
                     }
                 });
             }
-            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){if(req.isForMainFrame())capture(req.getUrl().toString());return true;}
-            @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){if(popupProbes.contains(probe)){capture(url);w.stopLoading();}}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
+                String url=req.getUrl().toString();
+                // A blank placeholder can be assigned a URL by the originating page.
+                if(req.isForMainFrame()&&"about:blank".equals(url))return false;
+                if(req.isForMainFrame())capture(url);return true;
+            }
+            @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap favicon){
+                if(popupProbes.contains(probe)&&MediaClassifier.https(url)){capture(url);w.stopLoading();}
+            }
+            @Override public void onReceivedError(WebView w,WebResourceRequest req,WebResourceError error){
+                // Some WebView versions report a locally blocked initial request only here.
+                if(req.isForMainFrame())capture(req.getUrl().toString());
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest req){
                 if(req.isForMainFrame())capture(req.getUrl().toString());
                 return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
