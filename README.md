@@ -330,3 +330,13 @@ Beim Auf- und Zuklappen wandern die Pfeile mit der Kante und drehen sich
 synchron um 180 Grad. Die Aktion „Leeren“ bewegt sich in Karte A mit.
 Die scrollbaren Inhalte und unteren Inhaltsaktionen enden stets oberhalb
 der Pfeilzeile, ohne diese zu überdecken.
+
+### 1.8.9: Fokussierte Schutzkarten
+
+Die Schutzkarten bilden ein Akkordeon: Wird die andere Karte geöffnet,
+schließt die bisherige synchron. Die inaktive Karte ist leicht transparenter
+und auf geeigneten Geräten ab Android 12 leicht unscharf. Bei zwei geschlossenen Karten entfällt dieser Effekt.
+„Leeren“ und „Für diese Website aktivieren“ erscheinen erst nach dem
+Öffnen weich links neben dem Pfeil und sind beim Schließen wieder unsichtbar.
+Die Netzwerkprotokoll-Kachel entfällt; per langem Druck auf
+„Werbe- & Trackingschutz“ bleiben Netzwerkfreigaben und Blocklisten erreichbar.
