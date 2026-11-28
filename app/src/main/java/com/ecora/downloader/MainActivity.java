@@ -533,7 +533,6 @@ public class MainActivity extends Activity {
     private LinearLayout protectionBody,grantedOverlay;
     private LinearLayout blockedCard,blockedHeader,blockedDetails,siteCard,siteHeader,siteDetails;
     private Button blockedDisclosure,siteDisclosure,activateSiteButton;
-    private Switch siteProtectionSwitch;
     private BaseAdapter siteAdapter;
     private boolean siteLogExpanded;
     private boolean blockedLogExpanded=true;
@@ -1805,16 +1804,21 @@ public class MainActivity extends Activity {
     }
     private void loadWebsiteProtection(){
         android.content.SharedPreferences p=getSharedPreferences("website_protection",MODE_PRIVATE);
-        websiteProtection.setEnabled(p.getBoolean("enabled",true));
-        for(String host:p.getStringSet("hosts",new HashSet<String>()))websiteProtection.restore(host);
+        // Migrate the old common switch to an independent setting for every saved host.
+        java.util.Set<String> hosts=p.getStringSet("hosts",new HashSet<String>());
+        java.util.Set<String> active=p.getStringSet("active_hosts",null);
+        boolean legacyEnabled=p.getBoolean("enabled",true);
+        for(String host:hosts)websiteProtection.restore(host,active==null?legacyEnabled:active.contains(host));
     }
-    private void saveWebsiteProtection(){
+    private void saveWebsiteProtection(){saveWebsiteProtection(true);}
+    private void saveWebsiteProtection(boolean refreshList){
         getSharedPreferences("website_protection",MODE_PRIVATE).edit()
-            .putBoolean("enabled",websiteProtection.enabled())
-            .putStringSet("hosts",new HashSet<>(websiteProtection.snapshot())).apply();
+            .remove("enabled")
+            .putStringSet("hosts",new HashSet<>(websiteProtection.snapshot()))
+            .putStringSet("active_hosts",new HashSet<>(websiteProtection.activeSnapshot())).apply();
         for(BrowserTab tab:tabs)if(!tab.closed)
             tab.guard.setWebsiteProtection(websiteProtection.applies(tab.guard.anchor()));
-        if(siteAdapter!=null)siteAdapter.notifyDataSetChanged();
+        if(refreshList&&siteAdapter!=null)siteAdapter.notifyDataSetChanged();
         refreshControls();
     }
     private void loadExceptions(){
@@ -1856,11 +1860,10 @@ public class MainActivity extends Activity {
         protectionSwitch.setChecked(tab.guard.enabled());
         protectionSwitch.setEnabled(!tab.guard.websiteProtected());
         protectionSwitch.setAlpha(tab.guard.websiteProtected()?.65f:1f);
-        if(siteProtectionSwitch!=null)siteProtectionSwitch.setChecked(websiteProtection.enabled());
         if(activateSiteButton!=null){
-            boolean saved=websiteProtection.contains(tab.page);
-            boolean active=saved&&websiteProtection.enabled();
-            activateSiteButton.setText(active?"Seitenschutz für diese Website aktiv":"Seitenschutz für diese Website aktivieren");
+            boolean active=websiteProtection.applies(tab.page);
+            String label=active?"Für diese Website aktiviert":"Für diese Website aktivieren";
+            if(!label.contentEquals(activateSiteButton.getText()))activateSiteButton.setText(label);
             activateSiteButton.setEnabled(!active&&SiteExceptions.key(tab.page)!=null);
             activateSiteButton.setAlpha(activateSiteButton.isEnabled()?1f:.65f);
         }
@@ -1991,16 +1994,6 @@ public class MainActivity extends Activity {
         blockedDetails.addView(grantedButton,new LinearLayout.LayoutParams(-1,dp(40)));
         blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
         blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        activateSiteButton=button("Seitenschutz für diese Website aktivieren",false);
-        activateSiteButton.setTextSize(13);activateSiteButton.setSingleLine(false);
-        activateSiteButton.setMaxLines(2);
-        activateSiteButton.setOnClickListener(v->{
-            if(!protectionOpen||loggedTab!=tab||SiteExceptions.key(tab.page)==null)return;
-            websiteProtection.add(tab.page);websiteProtection.setEnabled(true);
-            saveWebsiteProtection();
-        });
-        LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(-1,dp(48));activateParams.topMargin=dp(4);
-        blockedDetails.addView(activateSiteButton,activateParams);
         buildWebsiteProtectionCard(body);
         networkLogButton=button("Netzwerkprotokoll • "+NETWORK.total(),false);
         networkLogButton.setTextColor(ACCENT);
@@ -2111,13 +2104,6 @@ public class MainActivity extends Activity {
         siteHeader=horizontal();siteHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading=text("Websitespezifischer Seitenschutz",14,TEXT,true);
         siteHeader.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        siteProtectionSwitch=protectionToggle("");
-        siteProtectionSwitch.setContentDescription("Websitespezifischen Seitenschutz ein- oder ausschalten");
-        siteHeader.addView(siteProtectionSwitch,new LinearLayout.LayoutParams(-2,dp(40)));
-        siteProtectionSwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection)return;
-            websiteProtection.setEnabled(enabled);saveWebsiteProtection();
-        });
         siteDisclosure=iconButton(siteLogExpanded?"up":"down","Websitespezifischen Seitenschutz umschalten",19);
         siteDisclosure.setBackground(glass(glassTint(90),18,true,false));
         LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(dp(38),dp(36));toggleParams.leftMargin=dp(3);
@@ -2159,12 +2145,30 @@ public class MainActivity extends Activity {
                 Button remove=button("Entfernen",false);remove.setTextColor(WARN_TEXT);remove.setTextSize(12);remove.setFocusable(false);
                 remove.setContentDescription("Entfernen: "+host);
                 remove.setOnClickListener(v->{if(protectionOpen&&websiteProtection.remove(host))saveWebsiteProtection();});
-                LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(90),dp(36));action.leftMargin=dp(6);row.addView(remove,action);
+                LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(78),dp(36));action.leftMargin=dp(4);row.addView(remove,action);
+                Switch sw=protectionToggle("");sw.setFocusable(false);
+                sw.setChecked(websiteProtection.applies("https://"+host));
+                sw.setContentDescription("Seitenschutz für "+host);
+                sw.setOnCheckedChangeListener((v,enabled)->{
+                    if(!protectionOpen||grantedOpen||!websiteProtection.contains("https://"+host))return;
+                    if(websiteProtection.setEnabled(host,enabled))saveWebsiteProtection(false);
+                });
+                LinearLayout.LayoutParams switchParams=new LinearLayout.LayoutParams(-2,dp(40));switchParams.leftMargin=dp(6);
+                row.addView(sw,switchParams);
                 return row;
             }
         };
         sites.setAdapter(siteAdapter);
         siteDetails.addView(sites,new LinearLayout.LayoutParams(-1,0,1));
+        activateSiteButton=button("Für diese Website aktivieren",false);
+        activateSiteButton.setTextSize(13);activateSiteButton.setSingleLine(false);activateSiteButton.setMaxLines(2);
+        activateSiteButton.setOnClickListener(v->{
+            BrowserTab tab=loggedTab;
+            if(!protectionOpen||grantedOpen||tab==null||tab.closed||SiteExceptions.key(tab.page)==null)return;
+            if(websiteProtection.add(tab.page))saveWebsiteProtection();
+        });
+        LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(-1,dp(44));activateParams.topMargin=dp(4);
+        siteDetails.addView(activateSiteButton,activateParams);
         updateSiteDisclosure();
         finishCardDetails(siteDetails,siteLogExpanded);
     }
@@ -2192,7 +2196,7 @@ public class MainActivity extends Activity {
     private int[] protectionTargets(){
         return BrowserChromePolicy.protectionCardHeights(protectionPage.getHeight(),protectionOtherHeight(),
             cardHeaderHeight(blockedCard,blockedHeader),cardHeaderHeight(siteCard,siteHeader),
-            dp(40)+dp(48)+dp(4)+dp(72),dp(84),blockedLogExpanded,siteLogExpanded);
+            dp(40)+dp(72),dp(44)+dp(4)+dp(84),blockedLogExpanded,siteLogExpanded);
     }
     private void setProtectionHeights(int a,int b,int total){
         if(blockedCard==null||siteCard==null||protectionBody==null)return;
@@ -2317,7 +2321,7 @@ public class MainActivity extends Activity {
         internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;networkLogButton=null;
         protectionList=null;protectionHome=null;protectionBody=null;
         blockedCard=null;blockedHeader=null;blockedDetails=null;blockedDisclosure=null;
-        siteCard=null;siteHeader=null;siteDetails=null;siteDisclosure=null;siteProtectionSwitch=null;siteAdapter=null;activateSiteButton=null;
+        siteCard=null;siteHeader=null;siteDetails=null;siteDisclosure=null;siteAdapter=null;activateSiteButton=null;
         grantedButton=null;grantedOverlay=null;grantedScrim=null;grantedList=null;grantedAdapter=null;grantedOrigin=null;grantedBlur=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }
