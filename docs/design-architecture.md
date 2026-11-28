@@ -93,3 +93,12 @@ lassen sich im Schutzcenter entfernen oder mit dem gemeinsamen Schalter
 pausieren; vorhandene Freigaben und weitere Schutzebenen werden nicht verändert.
 Beide Listen bleiben auch in VR/Querformat scrollbar; ein gemeinsamer
 180-ms-Animator interpoliert beide Kartenhöhen und die Höhe des Scroll-Inhalts.
+
+## 1.8.7 – Einzelne Website-Regeln
+Gespeicherte Hosts und aktive Hosts werden getrennt persistiert. Der
+bisherige gemeinsame Schalter dient nur zur Migration bestehender Einträge.
+Die Aktivierungsaktion ist innerhalb der geöffneten Website-Karte und
+reaktiviert bestehende Einträge ohne Duplikate. Jede Zeile besitzt rechts
+einen eigenen Schalter; Deaktivierung lässt den Host gespeichert und
+stellt für ihn das normale Tab-Verhalten wieder her. Die Höhenberechnung
+berücksichtigt die Aktivierungsaktion jetzt ausschließlich in Karte B.
