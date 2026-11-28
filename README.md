@@ -403,3 +403,9 @@ Das X zum Schließen der Übersicht behält seine Position oben rechts.
 und das kleine X jeder Tab-Karte liegen auf derselben Zeile. Die Tab-Karte
 einschließlich Titel und Vorschau wird auf 80 % ihrer bisherigen Deckkraft
 gesetzt; die Schließen-Kapsel bleibt davon unabhängig.
+
+### 1.9.8: Kompakter Versatz der Tab-Überschrift
+
+Die Überschrift liegt nur leicht unter dem unveränderten X oben rechts;
+der Abstand zum Kartenraster ist dafür größer. Titel und kleines X der
+Tab-Karte bleiben auf gleicher Höhe, die 80 % Deckkraft bleibt erhalten.

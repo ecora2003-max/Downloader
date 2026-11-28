@@ -614,7 +614,9 @@ public class MainActivity extends Activity {
     private FrameLayout appRoot, content, fullscreen, webContainer;
     private LinearLayout floatingTools, tabOverview, tabGrid;
     private TextView tabOverviewCount;
-    private View tabHeadingGap;
+    private FrameLayout tabHeader;
+    private LinearLayout tabHeaderLabels;
+    private View tabGridGap;
     private ProgressBar reloadIndicator;
     private BrowserTab slideOrigin, slideTarget;
     private ValueAnimator tabSlideAnimator;
@@ -1098,20 +1100,33 @@ public class MainActivity extends Activity {
         Button add=iconButton("plus","Neuer Tab",30);add.setBackground(glass(glassTint(155),32,true,false));add.setElevation(dp(2));add.setOnClickListener(v->{if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}
             android.graphics.PointF from=BrowserChromeMotion.origin(v);hideTabOverview();openTab(null);chromeMotion.reveal(browserPanel,from,animateChrome());});
         Button close=iconButton("close","Tab-Übersicht schließen",23);close.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(120),20,true,false),dp(3),dp(4),dp(3),dp(4)));close.setOnClickListener(v->hideTabOverview());
-        // The overview close control stays exactly at its original top-right anchor.
-        LinearLayout dismissRow=horizontal();dismissRow.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        dismissRow.addView(close,new LinearLayout.LayoutParams(dp(46),dp(48)));
-        tabOverview.addView(dismissRow,new LinearLayout.LayoutParams(-1,dp(48)));
-        tabHeadingGap=new View(this);
-        tabOverview.addView(tabHeadingGap,new LinearLayout.LayoutParams(-1,dp(BrowserChromePolicy.tabOverviewHeadingGapDp(getResources().getConfiguration().screenHeightDp))));
-        tabOverview.addView(header,new LinearLayout.LayoutParams(-1,dp(40)));
-        View tabSpacing=new View(this);tabOverview.addView(tabSpacing,new LinearLayout.LayoutParams(-1,dp(12)));
+        // The X remains at its old anchor. The heading overlaps its row vertically
+        // but is separated horizontally, so the shift is modest rather than a full extra row.
+        tabHeader=new FrameLayout(this);tabHeaderLabels=header;
+        FrameLayout.LayoutParams labelsParams=new FrameLayout.LayoutParams(-1,dp(40),Gravity.TOP|Gravity.LEFT);
+        labelsParams.rightMargin=dp(46);tabHeader.addView(header,labelsParams);
+        tabHeader.addView(close,new FrameLayout.LayoutParams(dp(46),dp(48),Gravity.TOP|Gravity.RIGHT));
+        tabOverview.addView(tabHeader,new LinearLayout.LayoutParams(-1,dp(72)));
+        tabGridGap=new View(this);tabOverview.addView(tabGridGap,new LinearLayout.LayoutParams(-1,dp(28)));
+        layoutTabOverviewHeader();
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         tabGrid=vertical();scroll.addView(tabGrid,new ScrollView.LayoutParams(-1,-2));tabOverview.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tabActions=horizontal();tabActions.setGravity(Gravity.CENTER);
         tabActions.addView(add,new LinearLayout.LayoutParams(dp(62),dp(62)));
         LinearLayout.LayoutParams tabActionParams=new LinearLayout.LayoutParams(-1,dp(74));tabActionParams.topMargin=dp(5);tabOverview.addView(tabActions,tabActionParams);
         appRoot.addView(tabOverview,new FrameLayout.LayoutParams(-1,-1));tabOverview.setVisibility(View.GONE);
+    }
+    private void layoutTabOverviewHeader(){
+        int screenHeight=getResources().getConfiguration().screenHeightDp;
+        int offset=dp(BrowserChromePolicy.tabOverviewHeadingOffsetDp(screenHeight));
+        FrameLayout.LayoutParams labelParams=(FrameLayout.LayoutParams)tabHeaderLabels.getLayoutParams();
+        if(labelParams.topMargin!=offset){labelParams.topMargin=offset;tabHeaderLabels.setLayoutParams(labelParams);}
+        int headerHeight=BrowserChromePolicy.tabOverviewHeaderHeight(dp(48),offset,dp(40));
+        ViewGroup.LayoutParams headerParams=tabHeader.getLayoutParams();
+        if(headerParams.height!=headerHeight){headerParams.height=headerHeight;tabHeader.setLayoutParams(headerParams);}
+        int spacing=dp(BrowserChromePolicy.tabOverviewGridGapDp(screenHeight));
+        ViewGroup.LayoutParams gapParams=tabGridGap.getLayoutParams();
+        if(gapParams.height!=spacing){gapParams.height=spacing;tabGridGap.setLayoutParams(gapParams);}
     }
     private boolean overviewOpen;
     private android.graphics.PointF overviewOrigin;
@@ -1209,9 +1224,7 @@ public class MainActivity extends Activity {
         tabCountButton.setContentDescription(tabs.size()+" offene Tabs, Tab-Übersicht");
         if(!overviewVisible())return;
         tabOverviewCount.setText(String.valueOf(tabs.size()));tabOverviewCount.setContentDescription(tabs.size()+" offene Tabs");
-        int headingGap=dp(BrowserChromePolicy.tabOverviewHeadingGapDp(getResources().getConfiguration().screenHeightDp));
-        ViewGroup.LayoutParams gapParams=tabHeadingGap.getLayoutParams();
-        if(gapParams.height!=headingGap){gapParams.height=headingGap;tabHeadingGap.setLayoutParams(gapParams);}
+        layoutTabOverviewHeader();
         tabGrid.removeAllViews();
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
         int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
