@@ -22,8 +22,9 @@ final class BrowserChromePolicy {
     static int libraryTop(int reservedTop,int islandTop,int islandHeight,int gap){
         return Math.max(reservedTop,islandTop+islandHeight)+gap;
     }
-    static float libraryPointer(int islandLeft,int islandWidth,int counterWidth,int bubbleLeft,int bubbleWidth){
-        return pointerTip(islandLeft+islandWidth-counterWidth*.5f,bubbleLeft,bubbleWidth);
+    static float notchPointer(int islandLeft,int islandWidth,int counterWidth,int bubbleLeft,int bubbleWidth,boolean left){
+        float center=left?islandLeft+counterWidth*.5f:islandLeft+islandWidth-counterWidth*.5f;
+        return pointerTip(center,bubbleLeft,bubbleWidth);
     }
     private static float unit(float progress){return Math.max(0,Math.min(1,progress));}
     static int dimChromeAlpha(float progress){return Math.round(255*(1-.42f*unit(progress)));}

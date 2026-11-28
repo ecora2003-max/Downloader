@@ -69,8 +69,10 @@ final class BrowserChromePolicyCheck {
         BrowserChromePolicy.StatusLayout side=BrowserChromePolicy.statusLayout(412,0,0,32,10,36,20,46,38,81,1);
         check(side.statusCenter>32);check(side.band>side.statusCenter);
         // Popup top tip aligns with the actual right counter at any width.
-        check(BrowserChromePolicy.libraryPointer(140,132,46,8,396)==241);
-        check(BrowserChromePolicy.libraryPointer(280,264,92,16,792)==482);
+        check(BrowserChromePolicy.notchPointer(140,132,46,8,396,false)==241);
+        check(BrowserChromePolicy.notchPointer(280,264,92,16,792,false)==482);
+        check(BrowserChromePolicy.notchPointer(140,132,46,8,396,true)==155);
+        check(BrowserChromePolicy.notchPointer(280,264,92,16,792,true)==310);
         check(BrowserChromePolicy.libraryTop(31,0,44,2)==46);
         check(BrowserChromePolicy.libraryTop(65,0,44,2)==67);
         check(BrowserChromePolicy.dimChromeAlpha(0)==255);
