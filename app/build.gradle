@@ -6,8 +6,8 @@ android {
         applicationId 'com.ecora.downloader'
         minSdk 26
         targetSdk 34
-        versionCode 45
-        versionName '1.8.6'
+        versionCode 46
+        versionName '1.8.7'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
