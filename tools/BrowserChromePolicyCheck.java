@@ -49,6 +49,25 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.batteryPercent(101,100)==100);
         check(BrowserChromePolicy.batteryPercent(-1,100)==-1);
         check(BrowserChromePolicy.batteryPercent(50,0)==-1);
+        check(BrowserChromePolicy.customStatusVisible(false,false,false));
+        check(!BrowserChromePolicy.customStatusVisible(false,false,true));
+        check(!BrowserChromePolicy.customStatusVisible(true,false,false));
+        check(!BrowserChromePolicy.customStatusVisible(false,true,false));
+        // Pixel-like centered cutout: the band ends at the visible content, not at 44dp.
+        BrowserChromePolicy.StatusLayout pixel=BrowserChromePolicy.statusLayout(412,0,0,31,195,217,20,46,38,81,1);
+        check(pixel.edge==26);check(pixel.statusCenter==20&&pixel.counterCenter==20);
+        check(pixel.counterLeft+pixel.side<=195-4);check(pixel.counterLeft+pixel.side+pixel.gap>=217+4);
+        check(pixel.band==31);check(pixel.band<44);
+        // At twice the resolution all geometry scales in proportion.
+        BrowserChromePolicy.StatusLayout twice=BrowserChromePolicy.statusLayout(824,0,0,62,390,434,40,92,76,162,2);
+        check(Math.abs(twice.edge-2*pixel.edge)<=1);check(Math.abs(twice.counterLeft-2*pixel.counterLeft)<=2);
+        check(twice.band==2*pixel.band);
+        // Narrow screen: hit regions stay within window and independent of cutout / outer labels.
+        BrowserChromePolicy.StatusLayout narrow=BrowserChromePolicy.statusLayout(280,0,0,30,130,150,16,46,40,81,1);
+        check(narrow.counterCenter>narrow.statusCenter);
+        check(narrow.counterLeft>=0&&narrow.counterLeft+2*narrow.side+narrow.gap<=280);
+        BrowserChromePolicy.StatusLayout side=BrowserChromePolicy.statusLayout(412,0,0,32,10,36,20,46,38,81,1);
+        check(side.statusCenter>32);check(side.band>side.statusCenter);
         System.out.println("BrowserChromePolicy: "+checks+" checks passed");
     }
 }
