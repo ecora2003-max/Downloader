@@ -181,3 +181,12 @@ ebenso die Medien- und Tabübersicht sowie das Werkzeugmenü. Die Position
 der Downloadliste bleibt bei Fortschritts- und Vorschaubild-Aktualisierungen
 nach Möglichkeit anhand der Download-ID und des sichtbaren Zeilenversatzes
 erhalten. Website-Wischgesten bleiben unverändert.
+
+### 1.6.4: Kompakter Statusbereich
+
+Die 2D-Webseite beginnt unter einem schmalen, tatsächlich reservierten
+Statusbereich in ihrer eigenen Hintergrundfarbe. Uhr, Akku, Schutz- und
+Medienanzeige überdecken dadurch keine Website-Elemente mehr. Der Bereich
+berücksichtigt auch Kameraaussparungen und schmale Fenster. Im Vollbild und
+VR bleibt die Leinwand frei; beim Inline-Video bleibt nur der physische
+Sicherheitsabstand. Die schwebende untere Browserleiste bleibt unverändert.

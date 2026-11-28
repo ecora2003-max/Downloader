@@ -17,6 +17,19 @@ final class BrowserChromePolicyCheck {
             int pad=BrowserChromePolicy.cameraBottomPadding(height,center,top);
             check(height>=44);check(top+(height-pad)/2==center);check(pad>=0);
         }
+        // No notch: one 44dp row, not a second system bar.
+        check(BrowserChromePolicy.statusBandHeight(24,0,44,22,16)==44);
+        // Central camera with the whole 44dp touch target reserved.
+        check(BrowserChromePolicy.statusBandHeight(40,7,44,24,16)==51);
+        // Side notch and narrow-screen two-row layout.
+        check(BrowserChromePolicy.statusBandHeight(38,38,44,60,16)==82);
+        check(BrowserChromePolicy.statusBandHeight(24,44,44,22,16)==88);
+        check(BrowserChromePolicy.statusBandHeight(72,0,44,20,16)==72);
+        check(BrowserChromePolicy.reservedTop(false,false,false,24,44)==44);
+        check(BrowserChromePolicy.reservedTop(false,false,false,50,44)==50);
+        check(BrowserChromePolicy.reservedTop(false,false,true,24,44)==24);
+        check(BrowserChromePolicy.reservedTop(false,true,true,24,44)==0);
+        check(BrowserChromePolicy.reservedTop(true,false,false,24,44)==0);
         check(BrowserChromePolicy.batteryPercent(94,100)==94);
         check(BrowserChromePolicy.batteryPercent(1,3)==33);
         check(BrowserChromePolicy.batteryPercent(2,3)==67);

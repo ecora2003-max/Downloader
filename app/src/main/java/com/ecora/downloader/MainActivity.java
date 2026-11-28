@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
     private int safeLeft,safeTop,safeRight,safeBottom,keyboardBottom;
     private android.graphics.Rect topCameraCutout;
     private View statusCameraGap;
-    private int statusVisualBottomInset;
+    private int statusVisualBottomInset,statusBandHeight;
     private BrowserStatusOverlay browserStatus;
     private final BrowserChromeMotion chromeMotion=new BrowserChromeMotion();
     private Button collapsedChrome;
@@ -264,18 +264,9 @@ public class MainActivity extends Activity {
         int bottom=Math.max(safeBottom,keyboardBottom);
         margins(topToolbar,safeLeft+dp(8),0,safeRight+dp(8),bottom+dp(8));
         margins(collapsedChrome,safeLeft+dp(8),0,safeRight+dp(8),bottom+dp(8));
-        if(browserPanel!=null){
-            // The transparent status bar overlays the page, not a reserved background strip.
-            // Keep horizontal cutout and keyboard insets; floating controls keep their top inset.
-            browserPanel.setPadding(safeLeft,0,safeRight,keyboardBottom);
-            browserPanel.setBackgroundColor(pageBackground());
-        }
-        for(View panel:new View[]{mediaPanel,downloadsPanel})if(panel!=null)margins(panel,safeLeft,safeTop,safeRight,bottom+dp(66));
-        if(playerPanel!=null)margins(playerPanel,full?0:safeLeft,full?0:safeTop,full?0:safeRight,full?0:bottom+dp(66));
+        if(browserPanel!=null)browserPanel.setBackgroundColor(pageBackground());
         if(floatingStatus!=null)layoutStatusIsland();
         applyStatusVisibility();
-        if(floatingTools!=null)margins(floatingTools,safeLeft+dp(8),safeTop+dp(8),safeRight+dp(12),bottom+dp(66));
-        if(tabOverview!=null)tabOverview.setPadding(safeLeft+dp(14),safeTop+dp(10),safeRight+dp(14),bottom+dp(12));
         boolean animate=animateChrome();
         chromeMotion.visible(topToolbar,!full&&!overviewVisible()&&!(browser&&chromeCollapsed),dp(9),animate);
         requestGlassRefresh();
@@ -293,9 +284,22 @@ public class MainActivity extends Activity {
         return false;
     }
     private void applyStatusVisibility(){
-        boolean playing=watchingVideo(),animate=animateChrome();
+        boolean playing=watchingVideo(),animate=animateChrome()&&!playing;
         chromeMotion.visible(browserStatus,BrowserChromePolicy.showStatus(vr!=null,playing),-dp(4),animate);
         chromeMotion.visible(floatingStatus,BrowserChromePolicy.showCounters(playing,browsing(),overviewVisible(),chromeCollapsed),-dp(5),animate);
+        applyStatusInsets(playing);
+    }
+    private void applyStatusInsets(boolean playing){
+        // A real reserved area: the WebView is laid out below the status shortcuts,
+        // and the browser panel's opaque page color fills the strip without a seam.
+        boolean full=immersive();
+        int top=BrowserChromePolicy.reservedTop(vr!=null,full,playing,safeTop,statusBandHeight);
+        int bottom=Math.max(safeBottom,keyboardBottom);
+        if(browserPanel!=null)browserPanel.setPadding(safeLeft,top,safeRight,keyboardBottom);
+        for(View panel:new View[]{mediaPanel,downloadsPanel})if(panel!=null)margins(panel,safeLeft,top,safeRight,bottom+dp(66));
+        if(playerPanel!=null)margins(playerPanel,full?0:safeLeft,top,full?0:safeRight,full?0:bottom+dp(66));
+        if(floatingTools!=null)margins(floatingTools,safeLeft+dp(8),top+dp(8),safeRight+dp(12),bottom+dp(66));
+        if(tabOverview!=null)tabOverview.setPadding(safeLeft+dp(14),top+dp(10),safeRight+dp(14),bottom+dp(12));
     }
     private void collapseChrome(boolean collapse){
         if(chromeCollapsed==collapse)return;chromeCollapsed=collapse;scrollDelta=0;applyEdgeLayout();
@@ -600,15 +604,19 @@ public class MainActivity extends Activity {
                 &&Math.abs(camera.centerX()-width/2)<=dp(18)&&camera.width()<=dp(52)
                 &&camera.centerX()-outerWidth/2>=dp(100)&&width-camera.centerX()-outerWidth/2>=dp(100);
         int left=around?camera.centerX()-outerWidth/2:Math.max(safeLeft,(width-2*side+safeLeft-safeRight)/2);
-        int top=around?Math.max(0,camera.centerY()-dp(17)):safeTop+dp(5);
-        // Android's native top bar is hidden; the camera-aligned shortcuts can receive taps.
-        // Preserve their exact optical centre, with a generous transparent touch target.
-        int height=around?BrowserChromePolicy.cameraHeight(dp(44),camera.centerY(),top):dp(44);
-        int padBottom=around?BrowserChromePolicy.cameraBottomPadding(height,camera.centerY(),top):0;
-        if(browserStatus!=null){
-            int center=around?camera.centerY():safeTop>dp(32)?safeTop+dp(16):Math.max(dp(16),safeTop/2);
-            browserStatus.position(safeLeft,safeRight,center);
-        }
+        int row=dp(44);
+        // A central punch-hole shares its row with the shortcuts. Other top cutouts
+        // get a safe row below them. With no cutout, reuse one slim status row.
+        int rowTop=camera!=null?safeTop:Math.max(0,(safeTop-row)/2);
+        int center=around?Math.max(dp(16),camera.centerY()):rowTop+row/2;
+        int top=vr!=null?dp(5):around?Math.max(0,center-dp(17)):rowTop;
+        // On unusually narrow windows, keep the clock and battery above the counters
+        // so their labels and touch targets cannot collide.
+        if(vr==null&&!around&&width-safeLeft-safeRight<2*side+dp(200))top=rowTop+row;
+        int height=around?BrowserChromePolicy.cameraHeight(row,center,top):row;
+        int padBottom=around?BrowserChromePolicy.cameraBottomPadding(height,center,top):0;
+        if(browserStatus!=null)browserStatus.position(safeLeft,safeRight,center);
+        statusBandHeight=BrowserChromePolicy.statusBandHeight(safeTop,top,height,center,dp(16));
         outerWidth=around?outerWidth:2*side;
         FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)floatingStatus.getLayoutParams();
         if(p.width!=outerWidth||p.height!=height||p.gravity!=(Gravity.TOP|Gravity.LEFT)||p.leftMargin!=left||p.topMargin!=top){
@@ -628,6 +636,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams gp=(LinearLayout.LayoutParams)statusCameraGap.getLayoutParams();
         int gapWidth=around?gap:0;
         if(gp.width!=gapWidth){gp.width=gapWidth;statusCameraGap.setLayoutParams(gp);}
+        applyStatusInsets(watchingVideo());
     }
     private Button statusButton(){
         Button b=button("0",false);b.setTextSize(11);b.setSingleLine(true);
@@ -640,7 +649,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(7),0,dp(7),bottomInset);
     }
     private void buildFloatingTools(){
-        // The browser's two small status shortcuts do not reserve any document height.
+        // The status shortcuts share the reserved 2D status area with clock and battery.
         floatingStatus=horizontal();floatingStatus.setGravity(Gravity.CENTER);floatingStatus.setElevation(dp(2));
         floatingStatus.setPadding(0,0,0,0);
         FrameLayout.LayoutParams status=new FrameLayout.LayoutParams(-2,dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
