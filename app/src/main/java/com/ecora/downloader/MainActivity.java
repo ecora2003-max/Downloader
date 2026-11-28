@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         if(vr!=null||closed||paused)return;
         if(downloadDialog!=null&&downloadDialog.isShowing())return;
         VrSession candidate=new VrSession(this,appRoot,new VrSession.Host(){
-            public void vrReady(){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;applyEdgeLayout();appRoot.requestFocus();updateSystemBars();restoreVideoPosition();updatePlayerControls();}
+            public void vrReady(){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=animatedKeyboardBottom=0;applyEdgeLayout();appRoot.requestFocus();updateSystemBars();restoreVideoPosition();updatePlayerControls();}
             public void vrExit(String reason){stopVr(true);if(reason!=null)toast(reason);}
             public void vrBack(){browserBack(false);}
             public boolean vrScroll(int direction){return scrollVrPanel(direction);}
@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
         if(vrResumePosition<0)rememberVideoPosition();clearGlassBackdrops();handler.removeCallbacks(glassRefresh);
         for(View panel:new View[]{browserPanel,playerPanel})chromeMotion.resetReveal(panel);
         vr=candidate;setToolsExpanded(false);hideTabOverview();address.setShowSoftInputOnFocus(false);chromeCollapsed=false;
-        safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;
+        safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=animatedKeyboardBottom=0;
         lastImmersive=null;candidate.start();
         if(vr!=null)updateSystemBars();
     }
@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
     private void stopVr(boolean restore){
         VrSession session=vr;if(session==null)return;
         rememberVideoPosition();vr=null;session.stop();address.setShowSoftInputOnFocus(true);
-        safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;lastImmersive=null;
+        safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=animatedKeyboardBottom=0;lastImmersive=null;
         if(restore&&!closed){setContentView(appRoot);applyEdgeLayout();appRoot.requestApplyInsets();updateSystemBars();appRoot.requestFocus();restoreVideoPosition();updatePlayerControls();}
     }
     private void nativeDialogMode(){if(vr!=null&&!vr.canShowNativeDialogs())require2d();}
@@ -233,6 +233,8 @@ public class MainActivity extends Activity {
         if(vr!=null&&vr.handleKey(event))return true;return super.dispatchKeyEvent(event);
     }
     private int safeLeft,safeTop,safeRight,safeBottom,keyboardBottom,cutoutSafeTop;
+    private int animatedKeyboardBottom;
+    private Object imeChromeAnimation;
     private android.graphics.Rect topCameraCutout;
     private View statusCameraGap;
     private int statusVisualBottomInset,statusBandHeight;
@@ -332,6 +334,7 @@ public class MainActivity extends Activity {
             appRoot.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
                     android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE){
                 @Override public void onPrepare(android.view.WindowInsetsAnimation animation){
+                    if((animation.getTypeMask()&android.view.WindowInsets.Type.ime())!=0)imeChromeAnimation=animation;
                     if((animation.getTypeMask()&android.view.WindowInsets.Type.statusBars())!=0){
                         nativeStatusAnimation=animation;applyStatusVisibility();
                     }
@@ -344,9 +347,16 @@ public class MainActivity extends Activity {
                         if(a==nativeStatusAnimation&&!nativeStatusVisible&&a.getInterpolatedFraction()>=.82f){
                             nativeStatusAnimation=null;applyStatusVisibility();break;
                         }
+                    if(imeChromeAnimation!=null){
+                        animatedKeyboardBottom=insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                        updateToolbarPlacement();
+                    }
                     return insets;
                 }
                 @Override public void onEnd(android.view.WindowInsetsAnimation animation){
+                    if(imeChromeAnimation==animation){
+                        imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;updateToolbarPlacement();
+                    }
                     if(nativeStatusAnimation==animation){nativeStatusAnimation=null;applyStatusVisibility();}
                 }
             });
@@ -355,7 +365,7 @@ public class MainActivity extends Activity {
             flags->nativeStatusChanged((flags&View.SYSTEM_UI_FLAG_FULLSCREEN)==0));
 
         appRoot.setOnApplyWindowInsetsListener((v,insets)->{
-            if(vr!=null){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;applyEdgeLayout();return insets;}
+            if(vr!=null){safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=animatedKeyboardBottom=0;applyEdgeLayout();return insets;}
             if(Build.VERSION.SDK_INT>=30){
                 nativeStatusChanged(insets.isVisible(android.view.WindowInsets.Type.statusBars()));
                 android.graphics.Insets safe=insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
@@ -379,7 +389,11 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if(keyboardBottom>safeBottom){chromeCollapsed=false;clearGlassBackdrops();}
+            if(imeChromeAnimation==null)animatedKeyboardBottom=keyboardBottom;
+            if(keyboardBottom>safeBottom){
+                if(address!=null&&address.hasFocus())chromeCollapsed=false;
+                clearGlassBackdrops();
+            }
             applyEdgeLayout();
             return insets;
         });
@@ -394,19 +408,27 @@ public class MainActivity extends Activity {
             lp.setMargins(l,t,r,b);v.setLayoutParams(lp);
         }
     }
+    private void updateToolbarPlacement(){
+        if(topToolbar==null)return;
+        final boolean browser=browsing(),full=immersive();
+        boolean editing=browser&&address!=null&&address.hasFocus();
+        int bottom=BrowserChromePolicy.toolbarBottom(safeBottom,animatedKeyboardBottom,editing);
+        margins(topToolbar,safeLeft+dp(8),0,safeRight+dp(8),bottom+dp(8));
+        margins(collapsedChrome,safeLeft+dp(8),0,safeRight+dp(8),safeBottom+dp(8));
+        // A website's IME covers the browser controls rather than lifting them.
+        // Explicitly hide when covered as a fallback for legacy adjustResize layouts.
+        boolean covered=browser&&BrowserChromePolicy.toolbarCovered(safeBottom,Math.max(keyboardBottom,animatedKeyboardBottom),editing);
+        boolean animate=animateChrome()&&!(covered&&Build.VERSION.SDK_INT<30);
+        chromeMotion.visible(topToolbar,!covered&&!full&&!overviewVisible()&&!(browser&&chromeCollapsed),dp(9),animate);
+        chromeMotion.visible(collapsedChrome,!covered&&!full&&!overviewVisible()&&browser&&chromeCollapsed,dp(6),animate);
+    }
     private void applyEdgeLayout(){
         if(content==null||topToolbar==null)return;
-        final boolean full=immersive(), browser=browsing();
-        int bottom=Math.max(safeBottom,keyboardBottom);
-        margins(topToolbar,safeLeft+dp(8),0,safeRight+dp(8),bottom+dp(8));
-        margins(collapsedChrome,safeLeft+dp(8),0,safeRight+dp(8),bottom+dp(8));
+        updateToolbarPlacement();
         if(browserPanel!=null)browserPanel.setBackgroundColor(pageBackground());
         if(floatingStatus!=null)layoutStatusIsland();
         applyStatusVisibility();
-        boolean animate=animateChrome();
-        chromeMotion.visible(topToolbar,!full&&!overviewVisible()&&!(browser&&chromeCollapsed),dp(9),animate);
         requestGlassRefresh();
-        chromeMotion.visible(collapsedChrome,!full&&!overviewVisible()&&browser&&chromeCollapsed,dp(6),animate);
     }
     private boolean animateChrome(){
         return vr==null&&!immersive()&&!paused&&appRoot!=null&&appRoot.isLaidOut();
@@ -695,7 +717,7 @@ public class MainActivity extends Activity {
         address.setPadding(dp(12),0,dp(12),0);
         address.setBackground(shape(Color.TRANSPARENT,0,21));
         address.setContentDescription("HTTPS-Adresse");
-        address.setOnFocusChangeListener((v,focused)->{address.setBackground(shape(focused?LiquidPalette.withAlpha(TEXT,dark?18:14):Color.TRANSPARENT,0,21));if(focused){collapseChrome(false);if(toolsExpanded)setToolsExpanded(false);closeNotchPopup();if(vr!=null&&vr.isReady())vr.showKeyboard(true);}});
+        address.setOnFocusChangeListener((v,focused)->{address.setBackground(shape(focused?LiquidPalette.withAlpha(TEXT,dark?18:14):Color.TRANSPARENT,0,21));if(focused){collapseChrome(false);if(toolsExpanded)setToolsExpanded(false);closeNotchPopup();if(vr!=null&&vr.isReady())vr.showKeyboard(true);}updateToolbarPlacement();});
         LinearLayout.LayoutParams addrParams=new LinearLayout.LayoutParams(0,dp(40),1);
         addrParams.height=-1;addressTile.addView(address,addrParams);
         address.setOnEditorActionListener((t,a,e)->{
@@ -3047,7 +3069,7 @@ public class MainActivity extends Activity {
         else handler.removeCallbacks(hideNativeStatus);
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
-    @Override protected void onPause(){paused=true;nativeStatusAnimation=null;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
+    @Override protected void onPause(){paused=true;nativeStatusAnimation=null;imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
         if(floatingTools!=null&&(vrSetupPanel==null||!vrSetupPanel.externalPending()))setToolsExpanded(false);
         for(View panel:new View[]{browserPanel,playerPanel})chromeMotion.resetReveal(panel);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null)video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if(downloadsVisible())downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}else restoreVideoPosition();}
