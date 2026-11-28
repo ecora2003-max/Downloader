@@ -138,3 +138,22 @@ Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Int
 - Web-Video im vorhandenen HTML5-Fullscreen und heruntergeladene Videos im vorhandenen Player auf einer ebenen Leinwand mit unverändertem Bildseitenverhältnis. Zusätzlich **Player → Videodatei öffnen**: Android-Dateiauswahl für lokale Videos. Keine Zusicherung für DRM/geschützte Oberflächen, Videocodecs oder alle Webseiten-Textfelder. Brillen ohne Rotationssensor bzw. kompatiblen virtuellen Display-/GLES-Stack werden mit einem Fehlerhinweis in 2D abgefangen.
 - Native Sicherheits-/Downloadbestätigungen, vollständiges Schutzcenter, Lesezeichen-Dialoge und Dateiauswahl kehren bewusst zur regulären geschützten 2D-Oberfläche zurück. Es werden keine Bestätigungen umgangen oder automatisiert. Die Schnellschalter bleiben in VR nutzbar. Der VR-Modus endet beim Verlassen der App und gibt Sensoren, Display und Renderressourcen frei.
 - Tests: VrMathCheck für relative Orientierung, Ebenen-Rayhit, Stereoabstand, Seitenverhältnis, Einstellungsgrenzen und Blickhalte-Toleranz. Die reale Brillen-/Geräteabnahme ist noch erforderlich.
+
+### VR-Einrichtung (ab 1.6.0)
+
+- Werkzeuge → VR-Modus öffnet die Einrichtung vor dem Start. Die Leinwandgröße,
+  Position, Entfernung, Optik und Blickhaltezeit bleiben lokal gespeichert.
+- Cardboard-Geräteprofil: direkt scannen, QR-Bild auswählen oder Profil-Link
+  einfügen. Der QR-Decoder (ZXing 3.5.3, Apache-2.0) arbeitet offline. Nur bei
+  bestätigten älteren goo.gl-Links wird die Umleitung vom Google-Kurzlink
+  abgefragt; das Ziel wird nicht im Browser geöffnet. Abgelaufene Kurzlinks
+  brauchen einen direkten Profilcode oder manuelle Kalibrierung.
+- Profilwerte sind eine geometrische Annäherung für Smartphone-Brillen, keine
+  Zertifizierung durch das Cardboard-SDK. Die physische Bildschirmgröße wird
+  anhand Android-Displaymetriken geschätzt. Manuelle Korrektur bleibt möglich.
+- VR: Tippen/Brillentaste, Blickhalten (optional), ↑/↓ im Dock oder
+  Richtungstasten scrollen. Lang halten oder Reset zentriert die Blickrichtung.
+  Kino blendet das VR-Dock bis auf eine kleine Wiederherstellungsfläche aus.
+- Die Kamera wird ausschließlich im QR-Scanner verwendet; Browser-Webseiten
+  erhalten weiterhin keine Kamerafreigabe. Lokale Videos werden weiterhin
+  auf einer flachen Leinwand wiedergegeben.

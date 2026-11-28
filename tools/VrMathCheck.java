@@ -42,7 +42,7 @@ final class VrMathCheck {
         VrMath.Config limits=new VrMath.Config(Float.NaN,Float.POSITIVE_INFINITY,20,-20,.4f,1,200,true);
         near(limits.width,c.width,"NaN fallback");near(limits.distance,c.distance,"infinite fallback");
         near(limits.x,1.2f,"positive offset limit");near(limits.y,-1.2f,"negative offset limit");
-        near(limits.ipd,.078f,"IPD upper limit");near(limits.warp,.22f,"warp limit");near(limits.fov,92f,"FOV limit");
+        near(limits.ipd,.078f,"IPD upper limit");near(limits.warp,.22f,"warp limit");near(limits.fov,120f,"FOV limit");
         near(c.adjust("size",1).width,c.width+.15f,"resizing");
         near(c.adjust("distance",-1).distance,c.distance-.2f,"distance");
         check(!c.dwell&&c.adjust("dwell",1).dwell,"optional gaze selection default off");

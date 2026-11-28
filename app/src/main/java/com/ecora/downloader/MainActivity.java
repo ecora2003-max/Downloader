@@ -49,6 +49,12 @@ public class MainActivity extends Activity {
     private int BG,CARD,ACCENT,TEXT,MUTED,BORDER,ON_ACCENT,WARN_TEXT;
     private boolean dark, pageDark;
     private VrSession vr;
+    private static final int VR_SETUP_REQUEST=804;
+    private boolean startVrAfterSetup;
+    private void openVrSetup(){
+        rememberVideoPosition();
+        startActivityForResult(new Intent(this,VrSetupActivity.class).putExtra("dark",dark),VR_SETUP_REQUEST);
+    }
     private int vrResumePosition=-1;
     private boolean vrResumePlaying;
     private void rememberVideoPosition(){
@@ -74,7 +80,7 @@ public class MainActivity extends Activity {
         if(customView!=null)exitFullscreen();
         if(address.hasFocus()){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);address.clearFocus();}
         if(protectionDialog!=null)protectionDialog.dismiss();
-        rememberVideoPosition();clearGlassBackdrops();handler.removeCallbacks(glassRefresh);
+        if(vrResumePosition<0)rememberVideoPosition();clearGlassBackdrops();handler.removeCallbacks(glassRefresh);
         vr=candidate;address.setShowSoftInputOnFocus(false);chromeCollapsed=false;
         safeLeft=safeTop=safeRight=safeBottom=keyboardBottom=0;
         lastImmersive=null;candidate.start();
@@ -614,7 +620,7 @@ public class MainActivity extends Activity {
         playerTab.setOnClickListener(v->show("player"));
         downloadsTab.setOnClickListener(v->openDownloads());
         Button vrMode=button("VR-Modus",false);setToolDestination(vrMode,"vr",false);
-        vrMode.setOnClickListener(v->{setToolsExpanded(false);if(vr!=null)stopVr(true);else startVr();});
+        vrMode.setOnClickListener(v->{setToolsExpanded(false);if(vr!=null)stopVr(true);else openVrSetup();});
         toolsPanel.addView(vrMode,new LinearLayout.LayoutParams(-1,dp(46)));
         View divider=new View(this);divider.setBackgroundColor(LiquidPalette.withAlpha(BORDER,175));
         toolsPanel.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
@@ -2160,6 +2166,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==VR_SETUP_REQUEST){startVrAfterSetup=result==RESULT_OK;if(!startVrAfterSetup&&vrResumePosition>=0&&video!=null&&playerReady&&"player".equals(selectedTab)){final int position=vrResumePosition;final boolean play=vrResumePlaying;vrResumePosition=-1;handler.post(()->{if(!paused&&"player".equals(selectedTab)&&playerReady){video.seekTo(position);if(play)video.start();}});}return;}
         if(request!=LOCAL_VIDEO_REQUEST||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();if(!"content".equals(uri.getScheme())){toast("Videodatei nicht unterstützt.");return;}
         try{
@@ -2271,7 +2278,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
     @Override protected void onPause(){paused=true;if(vr!=null)stopVr(true);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}
-    @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();}
+    @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if("downloads".equals(selectedTab))downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}}
     @Override public void onBackPressed(){
         if(vr!=null){stopVr(true);return;}
         browserBack(true);

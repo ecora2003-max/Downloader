@@ -11,7 +11,7 @@ final class VrMath {
             this.width=clamp(width,1.4f,4.8f,2.8f);this.distance=clamp(distance,1.5f,5f,2.5f);
             this.x=clamp(x,-1.2f,1.2f,0);this.y=clamp(y,-1.2f,1.2f,0);
             this.ipd=clamp(ipd,.050f,.078f,.064f);this.warp=clamp(warp,-.22f,.22f,0);
-            this.fov=clamp(fov,62f,92f,78f);this.dwell=dwell;
+            this.fov=clamp(fov,40f,120f,78f);this.dwell=dwell;
         }
         static Config defaults(){return new Config(2.8f,2.5f,0,0,.064f,0,78,false);}
         Config adjust(String key,int direction){
