@@ -531,6 +531,10 @@ public class MainActivity extends Activity {
     private ListView protectionList,grantedList;
     private ScrollView protectionHome;
     private LinearLayout protectionBody,grantedOverlay;
+    private LinearLayout blockedCard,blockedHeader,blockedDetails;
+    private Button blockedDisclosure;
+    private boolean blockedLogExpanded=true;
+    private ValueAnimator blockedFoldAnimator;
     private View grantedScrim;
     private BaseAdapter grantedAdapter;
     private boolean grantedOpen,grantedBlurUnavailable;
@@ -1862,15 +1866,24 @@ public class MainActivity extends Activity {
         protectionHome.setVerticalScrollBarEnabled(false);
         protectionHome.addView(body,new ScrollView.LayoutParams(-1,dp(420)));
         protectionPage.addView(protectionHome,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout blockedCard=vertical();blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        blockedCard=vertical();blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         blockedCard.setBackground(glass(glassTint(92),24,true,false));
-        body.addView(blockedCard,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout logHeader=horizontal();logHeader.setGravity(Gravity.CENTER_VERTICAL);
+        blockedCard.setClipChildren(true);blockedCard.setClipToPadding(true);
+        body.addView(blockedCard,blockedLogExpanded?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout logHeader=blockedHeader=horizontal();logHeader.setGravity(Gravity.CENTER_VERTICAL);
         navigationLogTitle=text("Blockierte Seitenwechsel • "+tab.log.blockedCount(),14,TEXT,true);
         logHeader.addView(navigationLogTitle,new LinearLayout.LayoutParams(0,-2,1));
-        Button clear=button("Leeren",false);clear.setTextSize(12);
+        Button clear=button("Leeren",false);clear.setTextSize(12);clear.setTextColor(MUTED);clear.setPadding(0,0,0,0);
+        // Plain text action, no persistent glass background.
+        clear.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(TEXT,30)),null,shape(Color.WHITE,0,16)));
         clear.setOnClickListener(v->{tab.log.clear();refreshControls();refreshLog(tab);});
-        logHeader.addView(clear,new LinearLayout.LayoutParams(dp(61),dp(32)));
+        logHeader.addView(clear,new LinearLayout.LayoutParams(dp(52),dp(40)));
+        blockedDisclosure=iconButton(blockedLogExpanded?"up":"down","Blockierte Seitenwechsel umschalten",19);
+        blockedDisclosure.setBackground(glass(glassTint(90),18,true,false));
+        blockedDisclosure.setOnClickListener(v->toggleBlockedLog());
+        LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(dp(38),dp(36));toggleParams.leftMargin=dp(3);
+        logHeader.addView(blockedDisclosure,toggleParams);
+        updateBlockedDisclosure();
         blockedCard.addView(logHeader,new LinearLayout.LayoutParams(-1,-2));
         final TextView logTitle=navigationLogTitle;
         View.OnLayoutChangeListener alignHeading=(v,l,t,r,b,ol,ot,or,ob)->{
@@ -1881,6 +1894,7 @@ public class MainActivity extends Activity {
             float centerX=logHeader.getLeft()+logTitle.getLeft()+glyph.exactCenterX();
             int inset=BrowserChromePolicy.diagonalHeadingInset(centerY,centerX);
             if(logTitle.getPaddingLeft()!=inset)logTitle.setPadding(inset,0,0,0);
+            if(!blockedLogExpanded&&blockedFoldAnimator==null)layoutProtectionLayers();
         };
         logHeader.addOnLayoutChangeListener(alignHeading);logTitle.addOnLayoutChangeListener(alignHeading);
         ListView list=protectionList=new ListView(this);
@@ -1936,10 +1950,14 @@ public class MainActivity extends Activity {
             Object item=parent.getItemAtPosition(pos);
             if(item instanceof BlockedLog.Entry)showBlockedLinkActions((BlockedLog.Entry)item,tab);
         });
-        blockedCard.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        blockedDetails=vertical();blockedDetails.setClipChildren(true);blockedDetails.setClipToPadding(true);
+        blockedCard.addView(blockedDetails,new LinearLayout.LayoutParams(-1,0,1));
+        blockedDetails.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         grantedButton=button("Freigegeben",false);
         grantedButton.setOnClickListener(v->openGrantedOverlay(v));
-        blockedCard.addView(grantedButton,new LinearLayout.LayoutParams(-1,dp(40)));
+        blockedDetails.addView(grantedButton,new LinearLayout.LayoutParams(-1,dp(40)));
+        blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
+        blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         networkLogButton=button("Netzwerkprotokoll • "+NETWORK.total(),false);
         networkLogButton.setTextColor(ACCENT);
         networkLogButton.setContentDescription("Netzwerkprotokoll; lange drücken für Blocklisten-Einstellungen");
@@ -2040,13 +2058,89 @@ public class MainActivity extends Activity {
         grantedOverlay.addView(grantedList,new LinearLayout.LayoutParams(-1,0,1));
         grantedOverlay.setVisibility(View.GONE);
     }
+    private void updateBlockedDisclosure(){
+        if(blockedDisclosure==null)return;
+        setIcon(blockedDisclosure,blockedLogExpanded?"up":"down",TEXT,19,false);
+        blockedDisclosure.setContentDescription(blockedLogExpanded?"Blockierte Seitenwechsel einklappen":"Blockierte Seitenwechsel ausklappen");
+        if(Build.VERSION.SDK_INT>=30)blockedDisclosure.setStateDescription(blockedLogExpanded?"Ausgeklappt":"Eingeklappt");
+    }
+    private int blockedHeaderHeight(){
+        if(blockedHeader==null||blockedCard==null)return dp(56);
+        return Math.max(dp(40),blockedHeader.getHeight())+blockedCard.getPaddingTop()+blockedCard.getPaddingBottom();
+    }
+    private int protectionOtherHeight(){
+        if(protectionBody==null)return 0;
+        int height=protectionBody.getPaddingTop()+protectionBody.getPaddingBottom();
+        for(int i=0;i<protectionBody.getChildCount();i++){
+            View child=protectionBody.getChildAt(i);
+            if(child==blockedCard||child.getVisibility()==View.GONE)continue;
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)child.getLayoutParams();
+            height+=child.getMeasuredHeight()+lp.topMargin+lp.bottomMargin;
+        }
+        return height;
+    }
+    private void setBlockedCardHeight(int height,float weight){
+        if(blockedCard==null)return;
+        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)blockedCard.getLayoutParams();
+        if(lp.height!=height||lp.weight!=weight){lp.height=height;lp.weight=weight;blockedCard.setLayoutParams(lp);}
+    }
+    private void finishBlockedFold(){
+        if(blockedCard==null||blockedDetails==null)return;
+        blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
+        blockedDetails.setAlpha(1f);
+        blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        // The expanded card takes exactly the remaining space; the closed card
+        // measures to the header alone, independent of the number of log rows.
+        setBlockedCardHeight(blockedLogExpanded?0:ViewGroup.LayoutParams.WRAP_CONTENT,blockedLogExpanded?1f:0f);
+        layoutProtectionLayers();
+    }
+    private void cancelBlockedFold(){
+        if(blockedFoldAnimator!=null){
+            ValueAnimator previous=blockedFoldAnimator;blockedFoldAnimator=null;previous.cancel();
+        }
+    }
+    private void toggleBlockedLog(){
+        if(!protectionOpen||grantedOpen||blockedCard==null||blockedDetails==null)return;
+        cancelBlockedFold();
+        blockedLogExpanded=!blockedLogExpanded;updateBlockedDisclosure();
+        int from=blockedCard.getHeight(),header=blockedHeaderHeight();
+        int expanded=BrowserChromePolicy.protectionContentHeight(protectionPage.getHeight(),dp(420));
+        int to=BrowserChromePolicy.protectionCardHeight(expanded,protectionOtherHeight(),header,blockedLogExpanded);
+        if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||from<=0||from==to){
+            finishBlockedFold();return;
+        }
+        // Freeze the weighted card at the current height before making its content
+        // visible. Animating the actual measured height moves every sibling smoothly.
+        setBlockedCardHeight(from,0f);
+        if(blockedDetails.getVisibility()!=View.VISIBLE){blockedDetails.setAlpha(0f);blockedDetails.setVisibility(View.VISIBLE);}
+        blockedDetails.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        final float startAlpha=blockedDetails.getAlpha(),endAlpha=blockedLogExpanded?1f:0f;
+        ValueAnimator animator=ValueAnimator.ofFloat(0f,1f);blockedFoldAnimator=animator;
+        animator.setDuration(180);animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+        animator.addUpdateListener(a->{
+            if(blockedFoldAnimator!=a||blockedCard==null||blockedDetails==null)return;
+            float p=(Float)a.getAnimatedValue();
+            setBlockedCardHeight(BrowserChromePolicy.foldHeight(from,to,p),0f);
+            blockedDetails.setAlpha(startAlpha+(endAlpha-startAlpha)*p);
+        });
+        animator.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator animation){
+                if(blockedFoldAnimator!=animation)return;
+                blockedFoldAnimator=null;finishBlockedFold();
+            }
+        });
+        layoutProtectionLayers();animator.start();
+    }
     private void layoutProtectionLayers(){
         if(!protectionOpen||protectionPage==null||protectionBody==null)return;
         int height=protectionPage.getHeight();
         if(height<=0)return;
         // Weight consumes the space not used by the network row and four switches.
         // On compact VR/landscape surfaces the outer scroll still reaches every control.
-        int bodyHeight=BrowserChromePolicy.protectionContentHeight(height,dp(420));
+        int minimum=dp(420);
+        if(!blockedLogExpanded&&blockedFoldAnimator==null&&blockedHeader!=null&&blockedHeader.isLaidOut())
+            minimum=blockedHeaderHeight()+protectionOtherHeight();
+        int bodyHeight=BrowserChromePolicy.protectionContentHeight(height,minimum);
         ViewGroup.LayoutParams body=protectionBody.getLayoutParams();
         if(body.height!=bodyHeight){body.height=bodyHeight;protectionBody.setLayoutParams(body);}
         if(grantedOverlay!=null){
@@ -2105,10 +2199,11 @@ public class MainActivity extends Activity {
         }
     }
     private void releaseProtection(){
-        closeGrantedOverlay(false);
+        cancelBlockedFold();closeGrantedOverlay(false);
         protectionOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
         internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;networkLogButton=null;
         protectionList=null;protectionHome=null;protectionBody=null;
+        blockedCard=null;blockedHeader=null;blockedDetails=null;blockedDisclosure=null;
         grantedButton=null;grantedOverlay=null;grantedScrim=null;grantedList=null;grantedAdapter=null;grantedOrigin=null;grantedBlur=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }

@@ -106,6 +106,14 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA==218);
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.browserTileAlpha(1));
         check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.inactiveControlAlpha(1));
+        check(BrowserChromePolicy.protectionCardHeight(700,247,56,true)==453);
+        check(BrowserChromePolicy.protectionCardHeight(700,247,56,false)==56);
+        check(BrowserChromePolicy.protectionCardHeight(260,247,56,true)==56);
+        check(BrowserChromePolicy.protectionCardHeight(420,247,56,true)==173);
+        check(BrowserChromePolicy.foldHeight(453,56,0f)==453);
+        check(BrowserChromePolicy.foldHeight(453,56,1f)==56);
+        check(BrowserChromePolicy.foldHeight(56,453,.5f)==255);
+        check(BrowserChromePolicy.foldHeight(453,56,.5f)==255);
         check(BrowserChromePolicy.protectionContentHeight(700,420)==700);
         check(BrowserChromePolicy.protectionContentHeight(260,420)==420);
         check(BrowserChromePolicy.grantedOverlayHeight(700,390,8)==390);
