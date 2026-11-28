@@ -367,3 +367,11 @@ Glasfläche. Die fokussierte Karte und Unschärfe bleiben unverändert.
 Die große Schutzcenter-Fläche und alle inaktiven Inhalte werden einheitlich
 auf 60 % ihrer ursprünglichen Deckkraft reduziert. Aktive Karte, Unschärfe
 und Animationen bleiben unverändert.
+
+### 1.9.4: Früheres Einblenden der unteren Aktionen
+
+„Leeren“ und „Für diese Website aktivieren“ blenden bereits während
+der Höhenanimation ein, sobald die mitwandernde Fußzeile genügend
+Abstand zur Kopfzeile hat. Beide Aktionen erreichen ihre volle
+Deckkraft noch vor dem Ende des Ausfahrens. Die Fokus-Transparenz
+von 60 % bleibt unverändert.

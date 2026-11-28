@@ -77,6 +77,14 @@ final class BrowserChromePolicy {
     static float protectionClosingActionAlpha(float start,float progress){
         return start*(1f-unit(progress*2.5f));
     }
+    static float protectionActionAlpha(float start,boolean expanded,float progress,
+            int cardHeight,int safeHeight,int fadeDistance){
+        float wanted=expanded?start+(1f-start)*unit((progress-.08f)/.80f)
+            :protectionClosingActionAlpha(start,progress);
+        // The footer moves with the bottom edge. Do not show its action in the heading.
+        float room=unit((cardHeight-safeHeight)/(float)Math.max(1,fadeDistance));
+        return Math.min(wanted,room);
+    }
     static int disclosureFooterTop(int contentHeight,int actionHeight){
         return Math.max(0,contentHeight-actionHeight);
     }
