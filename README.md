@@ -6,7 +6,7 @@ Android-Browser zur Medienanalyse für öffentliche oder selbst betriebene Webse
 1. HTTPS-Webadresse eingeben.
 2. Ein Video regulär im Browser starten.
 3. Unter **Medien** erscheinen HTML-Videoquellen, direkte Medienlinks, Stream-Manifeste und iframe-Kandidaten.
-4. **Abspielen** öffnet eine geeignete öffentliche Quelle im Android-Player; **Kopieren** kopiert die Adresse.
+4. **In neuem Tab öffnen** öffnet die erkannte HTTPS-Adresse regulär im Browser. Der integrierte Player öffnet heruntergeladene Videodateien.
 
 Der Browser nutzt Android WebView. Die Erkennung berücksichtigt URL-Endungen von Ressourcenanfragen sowie das DOM, einschließlich zugänglicher Same-Origin-Frames. Ein iframe ist lediglich ein Kandidat, nicht zwingend ein Player. Blob-Quellen sind nur im Browser nutzbar. Keine Anfragen mit Zugangsdaten oder Cookies werden an den separaten Player weitergegeben. DRM, Login-Walls und andere Zugriffskontrollen werden nicht umgangen. DASH-Manifeste werden erkannt, aber vom separaten Android-Player nicht unterstützt. Native Wiedergabe hängt von Format, Gerät und Server ab. Die Anwendung speichert keine Fundliste dauerhaft und sendet sie nicht an einen eigenen Server.
 
@@ -74,3 +74,14 @@ Die Schaltfläche ↻ neben Zurück/Vorwärts lädt die aktuell angezeigte Webse
 Der separate Schalter **Werbe-Overlays** ist in neuen Tabs standardmäßig aktiv. Er blendet klar als Werbung gekennzeichnete, positionierte Elemente mit Schließsymbol aus, auch wenn sie nachträglich per JavaScript erscheinen. Die Zahl am Schalter zeigt die aktuell ausgeblendeten Elemente des aktiven Dokuments; das Navigationsprotokoll bleibt unverändert. Der Schalter wirkt unabhängig vom Seitenschutz und gilt für den jeweiligen Tab. Beim Ausschalten werden die ausgeblendeten Elemente nach Möglichkeit wiederhergestellt. Unbekannte Dialoge, Formulare, Medienplayer, Zustimmungs-, Anmelde-, Zahlungs- und Altersprüfungsdialoge werden nicht gezielt ausgeblendet. Es handelt sich um kosmetische Filterung im Hauptdokument, nicht um eine Netzwerk-Werbeblockliste: fremde iframe-Inhalte, unmarkierte Werbung und zusätzliche Abdunklungen/Scrollsperren werden möglicherweise nicht erkannt. Eine Werbeanzeige kann kurz sichtbar sein, bevor sie erkannt wird.
 
 Lokale DOM-Simulation (keine Android-Geräteprüfung): `node tools/OverlayBlockerCheck.js`.
+
+## 1.0.0 – Neue Designarchitektur
+- Einzeilige Adressleiste mit Zurück, Vorwärts, Lesezeichen und Tab-Anzahl; keine permanente Tab-Leiste und keine untere App-Navigation.
+- Tab-Übersicht mit Titel, Domain, Vorschau, aktivem Tab, Schließen und neuem Tab. Vorschauen werden nach Möglichkeit lokal und ausschließlich im Arbeitsspeicher aus der WebView erzeugt; geschützte oder nicht darstellbare Inhalte können als Platzhalter erscheinen. Die lebenden WebViews behalten beim Wechsel ihren Verlauf und Scrollzustand.
+- Horizontal über die Adressleiste wischen wechselt zum benachbarten Tab. Die zwei WebViews werden dabei seitlich verschoben; ein zu kurzer Wisch wird zurückgesetzt. Bei fokussierter Adresse bleibt Textbearbeitung möglich.
+- Am oberen Seitenrand nach unten ziehen und loslassen aktualisiert die aktuelle HTTPS-Seite. Die Geste startet nur, wenn die WebView am oberen Ende steht, und ist auf einen kleinen Startbereich am oberen Seitenrand beschränkt.
+- Schwebender, unbeschrifteter Werkzeug-Pill in der oberen rechten Ecke des Inhalts mit Ausklapppfeil, Schutz-/Navigationszähler und Medienzähler. Das Menü überlagert nur seinen eigenen Bereich und verschiebt die Webseite nicht.
+- Schutzcenter als aufklappbarer Dialog mit Seitenschutz, erlaubten internen Wechseln, Werbe-Overlays, Protokollfiltern, Freigaben und Leeren. Die bisherigen Host-Ausnahmen und Schutzeinstellungen bleiben erhalten.
+- Medienkarten mit Format- und Status-Chips, durchsuchbare Lesezeichen-Ansicht, gruppierte Downloads und integrierter Player mit Wiedergabe-/Pause-, Zeitleisten-, Sprung- und Vollbildsteuerung.
+
+Die Gestenentscheidung wird in `tools/GesturePolicyCheck.java` geprüft. Geräte-, WebView- und Layouttests bleiben separat erforderlich. Siehe [Designarchitektur](docs/design-architecture.md).

@@ -1,0 +1,28 @@
+# Downloader – Designarchitektur 1.0
+
+## Designsystem
+- Hintergrund #10161D, Karten #1C2630, Akzent #6BE2D0, Warn-/Kandidatenfarbe #F2B66D, Text #ECF6FA, Sekundärtext #9AACB8.
+- Native Android-Schrift (Roboto/Sans), eigene dünne Linien-Icons auf einem 24er-Raster, abgerundete Oberflächen ohne Glüheffekte.
+- Kleinere sichtbare Bedienelemente mit klaren Inhaltsbeschreibungen; Floating-Pill mit 28 dp sichtbarer Höhe und 40 dp hoher Bedienzone. Der Pill reserviert **keinen** Platz im Browserlayout.
+
+## Navigation
+- Browser: Zurück, Vorwärts, URL-Eingabe, Lesezeichen, Anzahl offener Tabs. URL-Bestätigung über IME. Lesezeichen kurz antippen = hinzufügen/bearbeiten, lang = Übersicht; zusätzlich über das Werkzeugmenü erreichbar.
+- Tab-Zähler öffnet die Vollbildübersicht mit Karten (2 Spalten auf Smartphones, 3 auf breiteren Anzeigen). Kein browserübergreifendes Persistieren von Bildschirmvorschauen; höchstens eine kleine Bitmap pro Tab im RAM. Tab-Limit: 12.
+- Horizontale Wischgeste an der Adressleiste: Wechsel zum benachbarten Tab ohne Neuladen, mit seitlicher WebView-Animation. Zu kurze Wischbewegung oder Abbruch stellt die Ansicht zurück; kein Rundlauf am ersten/letzten Tab. URL-Textbearbeitung und normale Taps bleiben möglich.
+- Pull-to-refresh beginnt am oberen Rand einer bereits ganz nach oben gescrollten Seite. Nur ausreichend lange, vertikal gerichtete Ziehbewegung nach unten löst Refresh aus; die Anzeige ist temporär.
+- Oben rechts schwebende Werkzeugsteuerung: Ausklapp-Pfeil, Schutzsymbol und Anzahl protokollierter Navigationsversuche, Mediensymbol und Trefferanzahl. Keine durchgehende Leiste, kein Titel, keine untere Navigation. Menü 2x2: Browser, Medien, Player, Downloads; zusätzliche Lesezeichen-Schaltfläche. Einzelne Zähler sind direkte Zugänge.
+
+## Ansichten
+- Schutzcenter: unabhängige Schutzschalter (interne Navigation nur bei aktivem Seitenschutz), Anzahl ausgeblendeter Werbe-Overlays, Navigationsprotokoll mit Alle/Blockiert/Erlaubt-Filtern, Website-Freigaben und Leeren. Ein entblockter Host bleibt im Protokoll sichtbar.
+- Medien: Quellentyp, Status Aktiv/Kandidat/Einbettung, Quelle und reguläres Öffnen im neuen Tab. Kein zusätzlicher Zugriff auf geschützte Medien.
+- Downloads: laufende/abgeschlossene/weitere Einträge, Dateiname, Größen und Fortschritt; laufende Downloads mit bestätigtem Abbruch, abgeschlossene öffnen.
+- Player: lokale Videos, Play/Pause, Zeitleiste, ±10 Sekunden, Stopp, Vollbild, externe App als Alternative.
+- Lesezeichen: durchsuchbare Liste, Detailoptionen, Bearbeiten/Entfernen und neuer Tab.
+
+## Geräte-Abnahme (noch auszuführen)
+1. Start und Upgrade von 0.9.0; gespeicherte Lesezeichen, Website-Freigaben und Downloads prüfen.
+2. Zwei bis drei Webseiten öffnen. Tab-Zähler prüfen, Karten auswählen, schließen, neu öffnen; Vorschau und Scrollzustand bei Wechsel prüfen.
+3. Links/rechts an der Adressleiste wischen; kurze Geste, Richtungswechsel, Grenz-Tab, Abbruch und fokussiertes URL-Feld prüfen.
+4. Am Seitenanfang nach unten ziehen (lang/kurz); normales Hochscrollen und Pinch-Gesten dürfen keinen Refresh auslösen.
+5. Pill ein-/ausklappen, Zähler öffnen, auf alle Schalter und Filter tippen; Navigation und Ausnahmen pro Tab prüfen.
+6. Medien, Downloads, Lesezeichen, lokalen Player (Seek, Fullscreen, Back) und Android-Systemnavigation prüfen. Layout in Hoch- und Querformat sowie bei großer Schrift prüfen.
