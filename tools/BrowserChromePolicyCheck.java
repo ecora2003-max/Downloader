@@ -126,7 +126,7 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.toggleProtectionDisclosure(0,0)==-1);
         check(BrowserChromePolicy.toggleProtectionDisclosure(1,1)==-1);
         check(BrowserChromePolicy.protectionInactiveAlpha(0f)==1f);
-        check(Math.abs(BrowserChromePolicy.protectionInactiveAlpha(1f)-.80f)<.001f);
+        check(Math.abs(BrowserChromePolicy.protectionInactiveAlpha(1f)-.65f)<.001f);
         check(BrowserChromePolicy.protectionInactiveAlpha(.5f)>BrowserChromePolicy.protectionInactiveAlpha(1f));
         check(BrowserChromePolicy.protectionBlurStep(0f)==0);
         check(BrowserChromePolicy.protectionBlurStep(1f)>0);
@@ -134,6 +134,10 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.protectionFocusProgress(.35f,.65f)==1f);
         check(BrowserChromePolicy.protectionFocusProgress(0f,0f)==0f);
         check(BrowserChromePolicy.protectionFocusProgress(.4f,0f)==.4f);
+        for(int i=0;i<=10;i++){
+            float progress=i/10f;
+            check(BrowserChromePolicy.protectionInactiveAlpha(progress)==BrowserChromePolicy.protectionSurfaceAlpha(progress));
+        }
         check(BrowserChromePolicy.protectionSurfaceAlpha(0f)==1f);
         check(Math.abs(BrowserChromePolicy.protectionSurfaceAlpha(1f)-.65f)<.001f);
         check(BrowserChromePolicy.protectionBlurStep(1f)<=3);

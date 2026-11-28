@@ -355,3 +355,9 @@ Das Medien-/Downloadfenster behält seine bisherige Darstellung.
 Bei geöffneter Schutzkarte sinkt die Deckkraft der großen Glasfläche
 auf 65 % ihres Ausgangswerts, die übrigen Elemente auf 80 %.
 Die aktive Karte, Unschärfe und Übergänge bleiben unverändert.
+
+### 1.9.2: Einheitliche Fokus-Transparenz
+
+Schrift, Schalter, inaktive Karte und Schließen-Symbol verwenden dieselbe
+relative Deckkraft (65 %) und dieselbe Übergangskurve wie die äußere
+Glasfläche. Die fokussierte Karte und Unschärfe bleiben unverändert.
