@@ -17,6 +17,28 @@ final class VrMathCheck {
         VrMath.Hit center=VrMath.gaze(VrMath.IDENTITY,c);
         near(center.u,.5f,"center u");near(center.v,.5f,"center v");
         near(c.width/c.height(),1440f/900f,"panel aspect preserved");
+        // UHD/physical-display density must not shrink the virtual logical browser.
+        VrMath.Viewport pixel=VrMath.viewport(480,4096);
+        check(pixel.width==2400&&pixel.height==1500,"density-aware Pixel class");
+        check(pixel.densityDpi==480,"consistent virtual density");
+        check(54f*480/160/pixel.height < 54f*480/160/900*.65f,"browser controls occupy much less height");
+        VrMath.Viewport high=VrMath.viewport(560,4096);
+        check(high.width==2560&&high.height==1600&&high.densityDpi==512,"bounded high-density viewport");
+        VrMath.Viewport previousGpu=VrMath.viewport(560,2048);
+        check(previousGpu.width==2048&&previousGpu.height==1280,"older GPU bound");
+        check(previousGpu.densityDpi<=410,"compact dock on older GPU");
+        VrMath.Viewport low=VrMath.viewport(240,4096);
+        check(low.width==1440&&low.height==900&&low.densityDpi==240,"low density keeps native detail");
+        for(int dpi:new int[]{120,160,240,320,360,420,480,560,640}){
+            for(int limit:new int[]{2048,4096,8192}){
+                VrMath.Viewport v=VrMath.viewport(dpi,limit);
+                near(v.width/(float)v.height,VrMath.ASPECT,"viewport aspect");
+                check(v.width<=limit&&v.width<=2560,"texture budget");
+                check(v.width*160f/v.densityDpi>=798,"wide responsive display");
+            }
+        }
+        VrMath.Viewport fallback=VrMath.fallbackViewport(560);
+        check(fallback.width==1440&&fallback.height==900&&fallback.densityDpi==360,"safe allocation fallback");
         float[] ref=yaw(23),relative=VrMath.relative(ref,ref);
         for(int i=0;i<9;i++)near(relative[i],VrMath.IDENTITY[i],"recenter "+i);
         float[] turn=VrMath.relative(yaw(10),yaw(20));
