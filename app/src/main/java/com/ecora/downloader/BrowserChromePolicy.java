@@ -47,6 +47,12 @@ final class BrowserChromePolicy {
     // Subtle material-only transparency; foreground content remains fully opaque.
     static final int NOTCH_SURFACE_ALPHA=218;
     static int protectionContentHeight(int viewport,int minimum){return Math.max(viewport,minimum);}
+    static int protectionCardHeight(int bodyHeight,int otherHeight,int headerHeight,boolean expanded){
+        return expanded?Math.max(headerHeight,bodyHeight-otherHeight):headerHeight;
+    }
+    static int foldHeight(int from,int to,float progress){
+        return Math.round(from+(to-from)*unit(progress));
+    }
     static int grantedOverlayHeight(int viewport,int maximum,int margin){return Math.max(0,Math.min(maximum,viewport-2*margin));}
     static float grantedBackdropAlpha(float progress){return 1-.55f*unit(progress);}
     // A restrained 4dp maximum, with enough cached steps for the short fade.
