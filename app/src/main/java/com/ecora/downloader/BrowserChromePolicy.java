@@ -32,6 +32,10 @@ final class BrowserChromePolicy {
     static float inactiveControlAlpha(float progress){return 1-.52f*unit(progress);}
     static float browserTileAlpha(float progress){return 1-.40f*unit(progress);}
     static float browserContentAlpha(float progress){return 1-.36f*unit(progress);}
+    // A restrained 4dp maximum, with enough cached steps for the short fade.
+    static final int BROWSER_BLUR_STEPS=20;
+    static int browserBlurStep(float progress){return Math.round(BROWSER_BLUR_STEPS*unit(progress));}
+    static float browserBlurRadius(int step,float density){return 4f*density*unit(step/(float)BROWSER_BLUR_STEPS);}
     static int cameraHeight(int minHeight,int center,int top){return Math.max(minHeight,2*(center-top));}
     static int cameraBottomPadding(int height,int center,int top){return Math.max(0,height-2*(center-top));}
     /** Include the entire touch row, the clock/battery bounds and the safe camera inset. */

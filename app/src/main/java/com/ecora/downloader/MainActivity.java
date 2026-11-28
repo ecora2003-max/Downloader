@@ -464,6 +464,8 @@ public class MainActivity extends Activity {
     private android.graphics.PointF notchOrigin;
     private ValueAnimator overlayOpacityAnimator;
     private float chromeDim,notchDim,chromeTarget=-1,notchTarget=-1;
+    private Api31WebBlur webBlur;
+    private boolean webBlurUnavailable;
     private LinearLayout floatingStatus;
     private void initPalette(){
         pageDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -2028,7 +2030,46 @@ public class MainActivity extends Activity {
             if(shortcut!=null)shortcut.setAlpha(notchOpacity);
         // Only the actual webpage fades towards its reserved page background;
         // the status gradient, clock, battery and active bubble remain separate.
-        if(webContainer!=null)webContainer.setAlpha(BrowserChromePolicy.browserContentAlpha(library));
+        if(webContainer!=null){
+            webContainer.setAlpha(BrowserChromePolicy.browserContentAlpha(library));
+            applyWebBlur(library);
+        }
+    }
+    private void applyWebBlur(float progress){
+        // The same animated progress drives opacity and blur. Older Android
+        // versions or software surfaces keep the established opacity-only fallback.
+        if(Build.VERSION.SDK_INT<31||webBlurUnavailable||webContainer==null)return;
+        int step=webContainer.isHardwareAccelerated()?BrowserChromePolicy.browserBlurStep(progress):0;
+        if(step==0&&webBlur==null)return;
+        try{
+            if(webBlur==null)webBlur=new Api31WebBlur();
+            webBlur.apply(webContainer,step,getResources().getDisplayMetrics().density);
+        }catch(RuntimeException|LinkageError failure){
+            webBlurUnavailable=true;
+            try{Api31WebBlur.clear(webContainer);}catch(RuntimeException|LinkageError ignored){}
+            android.util.Log.w("Browsa","Webseiten-Unschärfe nicht verfügbar; Transparenz bleibt aktiv",failure);
+        }
+    }
+    /** RenderEffect is isolated so Android 8–11 never load the newer graphics API. */
+    private static final class Api31WebBlur {
+        private final android.graphics.RenderEffect[] effects=
+            new android.graphics.RenderEffect[BrowserChromePolicy.BROWSER_BLUR_STEPS+1];
+        private int applied=-1;
+        private float density=-1;
+        void apply(View view,int step,float currentDensity){
+            if(density!=currentDensity){
+                java.util.Arrays.fill(effects,null);density=currentDensity;applied=-1;
+            }
+            if(applied==step)return;
+            if(step>0&&effects[step]==null){
+                float radius=BrowserChromePolicy.browserBlurRadius(step,density);
+                effects[step]=android.graphics.RenderEffect.createBlurEffect(radius,radius,android.graphics.Shader.TileMode.CLAMP);
+            }
+            // Step zero removes the render effect entirely, not a zero-radius filter.
+            view.setRenderEffect(effects[step]);
+            applied=step;
+        }
+        static void clear(View view){view.setRenderEffect(null);}
     }
     private void buildMedia(){
         mediaPanel=vertical();mediaPanel.setPadding(dp(2),0,dp(2),0);
