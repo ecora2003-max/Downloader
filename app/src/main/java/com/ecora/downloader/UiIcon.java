@@ -61,6 +61,7 @@ final class UiIcon extends Drawable {
             case "fullscreen":path(canvas,4,9,4,4,9,4);path(canvas,15,4,20,4,20,9);path(canvas,20,15,20,20,15,20);path(canvas,9,20,4,20,4,15);break;
             case "minimize":path(canvas,4,9,9,9,9,4);path(canvas,15,4,15,9,20,9);path(canvas,20,15,15,15,15,20);path(canvas,9,20,9,15,4,15);break;
             case "download":path(canvas,12,3,12,15);path(canvas,7,10,12,15,17,10);path(canvas,4,17,4,21,20,21,20,17);break;
+            case "refresh":canvas.drawArc(4,4,20,20,0,315,false,p);path(canvas,18,2,18,6.35f,13.6f,6.35f);break;
             case "file":path(canvas,6,3,14,3,19,8,19,21,6,21,6,3);path(canvas,14,3,14,8,19,8);break;
             default:canvas.drawCircle(12,12,8,p);
         }
