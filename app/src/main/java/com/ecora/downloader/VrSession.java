@@ -48,7 +48,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * per eye. No screen recording, MediaProjection, second browser, or network service.
  */
 final class VrSession implements SensorEventListener {
-    static final int WIDTH=1440,HEIGHT=900;
     interface Host {
         void vrReady();
         void vrExit(String message);
@@ -84,7 +83,9 @@ final class VrSession implements SensorEventListener {
     private ScrollView settings;
     private TextView dwellButton,notice;
     private Button distortionButton;
-    private final int densityDpi;
+    private final int phoneDensityDpi;
+    private int densityDpi;
+    private volatile VrMath.Viewport displayViewport;
     private final LinkedHashMap<String,TextView> values=new LinkedHashMap<>();
     private final java.util.ArrayList<Button> letterKeys=new java.util.ArrayList<>();
     private boolean shifted,stopped,ready,dragBusy;
@@ -105,7 +106,8 @@ final class VrSession implements SensorEventListener {
         Sensor game=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
         rotationSensor=game!=null?game:sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         preferences=new VrPreferences(activity);config=preferences.load();calibration=preferences.optics();showGrid=preferences.grid();cinema=preferences.cinema();dwellMillis=preferences.dwellMs();
-        densityDpi=Math.min(360,activity.getResources().getDisplayMetrics().densityDpi);
+        phoneDensityDpi=activity.getResources().getDisplayMetrics().densityDpi;
+        densityDpi=VrMath.fallbackViewport(phoneDensityDpi).densityDpi;
         oldOrientation=activity.getRequestedOrientation();
         oldKeepAwake=(activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)!=0;
     }
@@ -130,17 +132,28 @@ final class VrSession implements SensorEventListener {
         }catch(RuntimeException failure){fail("VR konnte nicht gestartet werden.");}
     }
     private void fail(String reason){if(!stopped)host.vrExit(reason);}
-    private void displayReady(Surface surface){
+    private void displayReady(Surface surface,SurfaceTexture buffer,VrMath.Viewport requested){
         if(stopped){return;}
         try{
-            if(virtualDisplay!=null){firstFrame=false;main.removeCallbacks(startupTimeout);main.postDelayed(startupTimeout,7000);virtualDisplay.setSurface(surface);return;}
+            if(virtualDisplay!=null){
+                firstFrame=false;main.removeCallbacks(startupTimeout);main.postDelayed(startupTimeout,7000);
+                VrMath.Viewport active=displayViewport;
+                if(active!=null)buffer.setDefaultBufferSize(active.width,active.height);
+                virtualDisplay.setSurface(surface);return;
+            }
             DisplayManager manager=(DisplayManager)activity.getSystemService(Context.DISPLAY_SERVICE);
             if(manager==null)throw new IllegalStateException("DisplayManager");
-            int dpi=densityDpi;
-            virtualDisplay=manager.createVirtualDisplay("Browsa VR - private",WIDTH,HEIGHT,dpi,surface,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY|DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
-                new VirtualDisplay.Callback(){@Override public void onStopped(){if(!stopped)fail("VR-Anzeige wurde beendet.");}},main);
+            VrMath.Viewport chosen=requested;
+            try{virtualDisplay=createDisplay(manager,chosen,surface);}
+            catch(RuntimeException allocationFailure){if(chosen.width<=VrMath.MIN_RENDER_WIDTH)throw allocationFailure;}
+            if(virtualDisplay==null&&chosen.width>VrMath.MIN_RENDER_WIDTH){
+                // Keep older devices usable if the larger private display is rejected.
+                chosen=VrMath.fallbackViewport(phoneDensityDpi);
+                buffer.setDefaultBufferSize(chosen.width,chosen.height);
+                virtualDisplay=createDisplay(manager,chosen,surface);
+            }
             if(virtualDisplay==null||virtualDisplay.getDisplay()==null)throw new IllegalStateException("virtual display");
+            displayViewport=chosen;densityDpi=chosen.densityDpi;
             presentation=new Presentation(activity,virtualDisplay.getDisplay(),android.R.style.Theme_Material_NoActionBar_Fullscreen){
                 @Override public boolean dispatchKeyEvent(KeyEvent event){
                     if(handleKey(event))return true;
@@ -171,6 +184,11 @@ final class VrSession implements SensorEventListener {
             }
             host.vrReady();recenter();message("Blick ausrichten · tippen = auswählen · lang halten = zentrieren · Setup für Brillenkorrektur");
         }catch(RuntimeException|LinkageError failure){fail("Virtuelle Anzeige ist auf diesem Gerät nicht verfügbar.");}
+    }
+    private VirtualDisplay createDisplay(DisplayManager manager,VrMath.Viewport size,Surface surface){
+        return manager.createVirtualDisplay("Browsa VR - private",size.width,size.height,size.densityDpi,surface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY|DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+            new VirtualDisplay.Callback(){@Override public void onStopped(){if(!stopped)fail("VR-Anzeige wurde beendet.");}},main);
     }
     private int dp(float value){return Math.round(value*densityDpi/160f);}
     private void detach(View view){if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);}
@@ -464,11 +482,14 @@ final class VrSession implements SensorEventListener {
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-                stream=new SurfaceTexture(texture);stream.setDefaultBufferSize(WIDTH,HEIGHT);stream.setOnFrameAvailableListener(s->frame.set(true));
-                surface=new Surface(stream);final Surface destination=surface;
+                int[] maxTexture=new int[1];GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE,maxTexture,0);
+                final VrMath.Viewport existing=displayViewport;
+                final VrMath.Viewport layout=existing!=null?existing:VrMath.viewport(phoneDensityDpi,maxTexture[0]);
+                stream=new SurfaceTexture(texture);stream.setDefaultBufferSize(layout.width,layout.height);stream.setOnFrameAvailableListener(s->frame.set(true));
+                surface=new Surface(stream);final Surface destination=surface;final SurfaceTexture destinationBuffer=stream;
                 Matrix.setIdentityM(texMatrix,0);mesh=mesh();point=buffer(new float[3]);grid=grid();
                 GLES20.glClearColor(.026f,.033f,.047f,1f);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
-                main.post(()->displayReady(destination));
+                main.post(()->displayReady(destination,destinationBuffer,layout));
             }catch(RuntimeException|LinkageError failure){main.post(()->fail("OpenGL-VR ist auf diesem Gerät nicht verfügbar."));}
         }
         @Override public void onSurfaceChanged(javax.microedition.khronos.opengles.GL10 gl,int w,int h){screenWidth=w;screenHeight=h;

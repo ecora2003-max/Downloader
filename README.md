@@ -272,3 +272,13 @@ Pop-ups, externe Ziele und beliebige Subdomains bleiben geschützt; die
 URL-Erfassung selbst bleibt netzwerk- und skriptfrei. Explizite Website-Freigaben
 und der separate Netzwerkblocker bleiben wirksam. Bei erlaubten History-/SPA-
 Wechseln wird auch die Navigations- und Wiederherstellungsadresse aktualisiert.
+
+### 1.8.3: VR-Browser-Skalierung
+
+Die virtuelle Anzeige orientiert sich an der Smartphone-Pixeldichte und strebt
+800 dp logische Breite an. Je nach GPU sind 1440×900 bis 2560×1600 Pixel möglich.
+Dadurch nehmen Browserkacheln weniger Leinwandfläche ein und die WebView erhält
+einen breiteren und höheren Viewport. Leinwandformat (16:10), Brillenprofil,
+Linsenkorrektur, Blicksteuerung und reguläre 2D-Oberfläche bleiben unverändert.
+Bei einer abgelehnten größeren Display-Allokation bleibt die alte Auflösung
+als sicherer Rückfall erhalten.

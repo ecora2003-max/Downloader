@@ -2,7 +2,29 @@ package com.ecora.downloader;
 
 /** Pure headset geometry: metres, radians via sensor matrices, normalized panel coordinates. */
 final class VrMath {
-    static final float ASPECT=1440f/900f;
+    static final float ASPECT=16f/10f;
+    static final int MIN_RENDER_WIDTH=1440,MAX_RENDER_WIDTH=2560,TARGET_LAYOUT_DP=800;
+    /** The physical screen geometry stays 16:10; only the virtual UI pixel budget changes. */
+    static final class Viewport {
+        final int width,height,densityDpi;
+        Viewport(int width,int densityDpi){
+            this.width=width;this.height=width*5/8;this.densityDpi=densityDpi;
+        }
+    }
+    static Viewport viewport(int phoneDensityDpi,int textureLimit){
+        int density=Math.max(120,Math.min(640,phoneDensityDpi>0?phoneDensityDpi:320));
+        int limit=Math.min(MAX_RENDER_WIDTH,textureLimit>0?textureLimit:2048);
+        int wanted=Math.max(MIN_RENDER_WIDTH,Math.round(TARGET_LAYOUT_DP*density/160f));
+        // Always keep 16:10 with integer dimensions and respect the GPU limit.
+        int width=Math.max(8,Math.min(wanted,limit)/8*8);
+        // The VR dock and responsive WebViews should have a wide logical layout too,
+        // even when the pixel budget is capped on high-density/older devices.
+        int dpi=Math.max(120,Math.min(density,Math.round(width*160f/TARGET_LAYOUT_DP)));
+        return new Viewport(width,dpi);
+    }
+    static Viewport fallbackViewport(int phoneDensityDpi){
+        return new Viewport(MIN_RENDER_WIDTH,Math.max(120,Math.min(360,phoneDensityDpi>0?phoneDensityDpi:320)));
+    }
     static final float[] IDENTITY={1,0,0,0,1,0,0,0,1};
     static final class Config {
         final float width,distance,x,y,ipd,warp,fov;
