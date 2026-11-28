@@ -152,6 +152,16 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.protectionClosingActionAlpha(1f,.2f)==.5f);
         check(BrowserChromePolicy.protectionClosingActionAlpha(1f,.4f)==0f);
         check(BrowserChromePolicy.protectionClosingActionAlpha(.6f,1f)==0f);
+        check(BrowserChromePolicy.protectionActionAlpha(0f,true,0f,56,100,24)==0f);
+        check(BrowserChromePolicy.protectionActionAlpha(0f,true,.3f,99,100,24)==0f);
+        float earlyAction=BrowserChromePolicy.protectionActionAlpha(0f,true,.4f,132,100,24);
+        check(earlyAction>0f&&earlyAction<1f);
+        check(BrowserChromePolicy.protectionActionAlpha(0f,true,.9f,175,100,24)==1f);
+        check(BrowserChromePolicy.protectionActionAlpha(0f,true,1f,200,100,24)==1f);
+        check(BrowserChromePolicy.protectionActionAlpha(.5f,true,0f,135,100,24)==.5f);
+        check(BrowserChromePolicy.protectionActionAlpha(1f,false,.2f,120,100,24)==.5f);
+        check(BrowserChromePolicy.protectionActionAlpha(1f,false,.2f,99,100,24)==0f);
+        check(BrowserChromePolicy.protectionActionAlpha(1f,false,1f,56,100,24)==0f);
         // Heading and bottom controls share one row when folded.
         check(BrowserChromePolicy.disclosureFooterTop(40,40)==0);
         check(BrowserChromePolicy.disclosureDetailsHeight(40,40,40,4)==0);
