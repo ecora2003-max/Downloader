@@ -4,7 +4,10 @@ final class VrScrollPolicyCheck {
     private static void check(boolean valid,String label){if(!valid)throw new AssertionError(label);count++;}
     public static void main(String[] args){
         if(args.length==1){System.out.print(VrScrollPolicy.webFallback(Integer.parseInt(args[0])));return;}
-        check(VrScrollPolicy.step(1,800)==496,"down");check(VrScrollPolicy.step(-1,800)==-496,"up");
+        check(VrScrollPolicy.step(1,800)==160,"down");check(VrScrollPolicy.step(-1,800)==-160,"up");
+        check(VrScrollPolicy.step(1,1500)==300,"larger VR viewport");
+        check(VrScrollPolicy.step(-1,500)==-100,"small dialog viewport");
+        check(VrScrollPolicy.step(5,800)==160,"direction normalized");
         check(VrScrollPolicy.step(0,800)==0,"no scrolling");check(VrScrollPolicy.step(1,0)==0,"unlaid view");
         check(VrScrollPolicy.step(2,1)==1,"at least one pixel");
         check(VrScrollPolicy.anchor(7,0,new long[]{9,7,6})==1,"same ID after reorder");

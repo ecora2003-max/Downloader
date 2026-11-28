@@ -422,14 +422,15 @@ final class VrSession implements SensorEventListener {
     private void scrollNow(int direction){
         if(!isReady())return;
         if(popupBridge!=null&&popupBridge.scroll(direction)){resetDwell();return;}
-        if(settings!=null){settings.smoothScrollBy(0,direction*dp(125));return;}
+        if(settings!=null){settings.smoothScrollBy(0,VrScrollPolicy.step(direction,settings.getHeight()));return;}
         if(host.vrScroll(direction)){resetDwell();return;}
         if(dragBusy||contentHost==null||contentHost.getHeight()<dp(60))return;
         dragBusy=true;long down=SystemClock.uptimeMillis();float x=contentHost.getWidth()*.52f;
-        float start=contentHost.getHeight()*(direction>0?.76f:.24f),end=contentHost.getHeight()*(direction>0?.24f:.76f);
+        float mid=contentHost.getHeight()*.5f,half=VrScrollPolicy.step(direction,contentHost.getHeight())*.5f;
+        float start=mid+half,end=mid-half;
         motion(down,down,MotionEvent.ACTION_DOWN,x,start);
         for(int i=1;i<=7;i++){final int step=i;main.postDelayed(()->{if(!stopped)motion(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,x,start+(end-start)*step/7f);},i*23L);}
-        main.postDelayed(()->{if(!stopped)motion(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,end);dragBusy=false;resetDwell();},190);
+        main.postDelayed(()->{if(!stopped)motion(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,end);dragBusy=false;resetDwell();},265);
     }
     void stop(){
         if(stopped)return;stopped=true;ready=false;

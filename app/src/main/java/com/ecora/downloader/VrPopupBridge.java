@@ -144,8 +144,8 @@ final class VrPopupBridge {
     boolean scroll(int direction){
         if(current==null)return false;
         View scrollable=findScrollable(current,direction);
-        int delta=direction*Math.max(1,Math.round(current.getHeight()*.40f));
-        if(scrollable instanceof AbsListView)((AbsListView)scrollable).smoothScrollBy(delta,180);
+        int delta=scrollable==null?0:VrScrollPolicy.step(direction,scrollable.getHeight());
+        if(scrollable instanceof AbsListView)((AbsListView)scrollable).smoothScrollBy(delta,VrScrollPolicy.ANIMATION_MS);
         else if(scrollable instanceof ScrollView)((ScrollView)scrollable).smoothScrollBy(0,delta);
         else if(scrollable!=null)scrollable.scrollBy(0,delta);
         refresh();return true;
