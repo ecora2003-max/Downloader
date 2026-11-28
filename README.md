@@ -383,3 +383,15 @@ zeigen nach unten und die unteren Aktionen sind verborgen. Beim Öffnen
 erscheinen die Aktionen weiterhin während der Höhenanimation.
 Die große Schutzcenter-Fläche und die inaktiven Inhalte verwenden nun
 55 % ihrer Ausgangsdeckkraft; aktive Karte und Unschärfe bleiben unverändert.
+
+### 1.9.6: Verschachtelte Tab-Karten und lokale Sitzungswiederherstellung
+
+Die Tab-Übersicht verwendet einen etwas helleren, weich verlaufenden neutralen
+Hintergrund. Jede Karte enthält oben rechts das Schließen-Symbol, darunter
+den horizontalen Seitentitel und eine eigene abgerundete Vorschaukachel.
+
+Offene HTTPS-Tabs, Reihenfolge, aktiver Tab und individuelle Schutzeinstellungen
+werden lokal gespeichert und nach einem Neustart wiederhergestellt. Der aktive
+Tab lädt sofort, Hintergrundtabs erst bei Auswahl. Geschlossene Tabs werden
+aus der gespeicherten Sitzung entfernt. WebView-Verlauf, Seitenzustand und
+Vorschaubilder bleiben flüchtig; Seiten werden beim Wiederherstellen neu geladen.
