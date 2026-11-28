@@ -13,10 +13,11 @@ import java.util.Locale;
 
 /** Phone-first preflight; changes are applied immediately to the private VR preferences. */
 public final class VrSetupActivity extends Activity {
-    private static final int QR=801;
+    private static final int QR=801, MANUAL_FILE=802;
     private VrPreferences prefs;
     private VrMath.Config config;
     private VrProfile profile;
+    private VrOptics optics;
     private LinearLayout body;
     private int bg,ink,muted,accent;
     private boolean destroyed;
@@ -27,7 +28,7 @@ public final class VrSetupActivity extends Activity {
         bg=dark?0xff111318:0xfff4f4f6;ink=dark?0xfff1f3f7:0xff181b21;muted=dark?0xffa9b2c0:0xff5c6673;accent=dark?0xff96c6ff:0xff175cac;
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        prefs=new VrPreferences(this);config=prefs.load();profile=prefs.profile();render();
+        prefs=new VrPreferences(this);config=prefs.load();profile=prefs.profile();optics=prefs.optics();render();
     }
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private TextView text(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
@@ -45,11 +46,13 @@ public final class VrSetupActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(1),dp(6),dp(1),dp(18));scroll.addView(body);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body.addView(text("Richte deine Smartphone-VR-Brille ein, bevor du das Handy einsetzt. Alle Einstellungen werden gespeichert.",15,muted));
         section("Brillenprofil");
-        body.addView(text(profile==null?"Manuell · Standardoptik":profile.name+"\n"+String.format(Locale.GERMANY,"Linsenabstand %.1f mm · Sichtfeld %.0f°",profile.ipd*1000,profile.verticalFov()),16,ink));
+        body.addView(text(optics.name+"\n"+String.format(Locale.GERMANY,"Linsenabstand %.1f mm · Sichtfeld %.0f°",config.ipd*1000,config.fov),16,ink));
+        addButton("Meine Brille übernehmen · 62 mm / 105°",()->applyManual(VrManualProfile.personal()));
+        addButton("JSON-Brillenprofil importieren",this::chooseManualFile);
         addButton("QR-Code scannen",()->startActivityForResult(new Intent(this,VrQrActivity.class),QR));
         addButton("Profil-Link / Code einfügen",this::pasteProfile);
         addButton("Standard-Brillenprofil auswählen",()->new AlertDialog.Builder(this).setTitle("Nur für passende Brillen").setItems(new String[]{"Google Cardboard v1 (2014)","Google Cardboard v2 (2015)"},(d,w)->accept(w==0?VrProfile.V1:VrProfile.V2)).setNegativeButton("Abbrechen",null).show());
-        if(profile!=null)addButton("Brillenprofil entfernen",()->{prefs.clearProfile();profile=null;config=new VrMath.Config(config.width,config.distance,config.x,config.y,.064f,0,78,config.dwell);prefs.save(config);render();});
+        if(profile!=null||optics.calibrated)addButton("Optik auf Standard zurücksetzen",()->{prefs.clearProfile();profile=null;optics=prefs.optics();config=new VrMath.Config(config.width,config.distance,config.x,config.y,.064f,0,78,config.dwell);prefs.save(config);render();});
         section("Leinwand");
         slider("Größe",14,48,Math.round(config.width*10),v->String.format(Locale.GERMANY,"%.1f m",v/10f),(c,v)->new VrMath.Config(v/10f,c.distance,c.x,c.y,c.ipd,c.warp,c.fov,c.dwell));
         slider("Abstand",15,50,Math.round(config.distance*10),v->String.format(Locale.GERMANY,"%.1f m",v/10f),(c,v)->new VrMath.Config(c.width,v/10f,c.x,c.y,c.ipd,c.warp,c.fov,c.dwell));
@@ -57,16 +60,26 @@ public final class VrSetupActivity extends Activity {
         slider("Vertikale Position",-120,120,Math.round(config.y*100),v->v+" cm",(c,v)->new VrMath.Config(c.width,c.distance,c.x,v/100f,c.ipd,c.warp,c.fov,c.dwell));
         section("Optik");
         slider("Augen-/Linsenabstand",50,78,Math.round(config.ipd*1000),v->v+" mm",(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,v/1000f,c.warp,c.fov,c.dwell));
-        slider("Sichtfeld / Zoom",40,120,Math.round(config.fov),v->v+"°",(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,c.ipd,c.warp,v,c.dwell));
-        slider("Zusätzliche Linsenkorrektur",-22,22,Math.round(config.warp*100),v->String.format(Locale.GERMANY,"%+.2f",v/100f),(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,c.ipd,v/100f,c.fov,c.dwell));
-        body.addView(text("QR-Werte dienen als Ausgangspunkt. Bei Doppelbildern oder Unschärfe manuell nachjustieren; das Video bleibt auf einer flachen Leinwand.",13,muted));
+        slider("Sichtfeld / vertikal",40,120,Math.round(config.fov),v->v+"°",(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,c.ipd,c.warp,v,c.dwell));
+        opticalSlider("Display–Linsenabstand","screenToLens",15,100,Math.round(optics.distance*1000),v->v+" mm");
+        opticalSlider("Vertikaler Abstand","verticalDistance",5,100,Math.round(optics.tray*1000),v->v+" mm");
+        addButton("Vertikale Ausrichtung: "+optics.alignmentName(),()->new AlertDialog.Builder(this).setTitle("Vertikale Ausrichtung").setSingleChoiceItems(new String[]{"Unten","Zentriert","Oben"},optics.alignment,(d,w)->{setOptics("alignment",w);d.dismiss();render();}).setNegativeButton("Abbrechen",null).show());
+        body.addView(text("Bei zentrierter Ausrichtung wird der vertikale Abstand gespeichert, aber nicht angewendet.",13,muted));
+        section("Verzerrungskorrektur (Distortion Correction)");
+        toggle("Linsenkorrektur aktiv",optics.enabled,b->{optics=optics.enabled(b);prefs.saveOptics(optics);});
+        opticalSlider("K1 · radial","k1",-2000,3000,Math.round(optics.coefficient(0)*1000),this::coefficientText);
+        opticalSlider("K2 · radial","k2",-2000,3000,Math.round(optics.coefficient(1)*1000),this::coefficientText);
+        opticalSlider("K3 · radial","k3",-2000,3000,Math.round(optics.coefficient(2)*1000),this::coefficientText);
+        addButton("Kalibrierungswerte exakt eingeben",this::preciseOptics);
+        slider("Zusätzliche Feinjustierung",-22,22,Math.round(config.warp*100),v->String.format(Locale.GERMANY,"%+.2f",v/100f),(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,c.ipd,v/100f,c.fov,c.dwell));
+        body.addView(text("K1–K3 korrigieren die Linsenoptik im VR-Renderer. Die Leinwand bleibt flach und behält ihr Seitenverhältnis. QR- und JSON-Werte sind Ausgangspunkte für die Kalibrierung.",13,muted));
         section("Steuerung & Umgebung");
         toggle("Blickhalten zum Auswählen",config.dwell,b->{config=new VrMath.Config(config.width,config.distance,config.x,config.y,config.ipd,config.warp,config.fov,b);prefs.save(config);});
         int ms=prefs.dwellMs();slider("Blickhaltezeit",7,35,Math.round(ms/100f),v->String.format(Locale.GERMANY,"%.1f s",v/10f),(c,v)->{prefs.dwellMs(v*100);return c;});
         toggle("Raumgitter anzeigen",prefs.grid(),prefs::grid);
         toggle("Kinomodus beim Start",prefs.cinema(),prefs::cinema);
         body.addView(text("Tippen oder Brillentaste = auswählen. Lang halten = neu zentrieren. ↑ / ↓ im Dock oder Richtungstasten = scrollen. Das Kino-Dock kann jederzeit wieder eingeblendet werden.",14,muted));
-        addButton("Alle VR-Einstellungen zurücksetzen",()->new AlertDialog.Builder(this).setTitle("VR zurücksetzen?").setMessage("Nur VR-Profil und Kalibrierung werden gelöscht. Browserdaten bleiben erhalten.").setNegativeButton("Abbrechen",null).setPositiveButton("Zurücksetzen",(d,w)->{config=prefs.reset();profile=null;render();}).show());
+        addButton("Alle VR-Einstellungen zurücksetzen",()->new AlertDialog.Builder(this).setTitle("VR zurücksetzen?").setMessage("Nur VR-Profil und Kalibrierung werden gelöscht. Browserdaten bleiben erhalten.").setNegativeButton("Abbrechen",null).setPositiveButton("Zurücksetzen",(d,w)->{config=prefs.reset();profile=null;optics=prefs.optics();render();}).show());
         Button start=button("VR starten",()->{setResult(RESULT_OK);finish();},true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(54));lp.topMargin=dp(8);outer.addView(start,lp);setContentView(outer);
     }
     private interface Formatter{String format(int v);}
@@ -79,8 +92,61 @@ public final class VrSetupActivity extends Activity {
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){if(user){int v=n+lo;val.setText(fmt.format(v));config=transform.apply(config,v);prefs.save(config);}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         body.addView(bar,new LinearLayout.LayoutParams(-1,dp(40)));
     }
+    private String coefficientText(int value){return String.format(Locale.GERMANY,"%.3f",value/1000f);}
+    private void setOptics(String key,int value){optics=optics.set(key,value);prefs.saveOptics(optics);}
+    private void opticalSlider(String title,String key,int lo,int hi,int value,Formatter fmt){
+        slider(title,lo,hi,value,fmt,(c,v)->{setOptics(key,v);return c;});
+    }
+    private void preciseOptics(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(6),dp(20),dp(6));
+        String[] names={"Linsenabstand (mm)","Display–Linse (mm)","Vertikaler Abstand (mm)","Sichtfeld (°)","K1","K2","K3"};
+        String[] values={""+Math.round(config.ipd*1000),""+Math.round(optics.distance*1000),""+Math.round(optics.tray*1000),""+Math.round(config.fov),
+            coefficientText(Math.round(optics.coefficient(0)*1000)),coefficientText(Math.round(optics.coefficient(1)*1000)),coefficientText(Math.round(optics.coefficient(2)*1000))};
+        EditText[] fields=new EditText[names.length];
+        for(int i=0;i<names.length;i++){
+            form.addView(text(names[i],13,muted));EditText e=new EditText(this);fields[i]=e;e.setSingleLine(true);e.setTextColor(ink);
+            e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);e.setText(values[i]);form.addView(e);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Exakte Optikwerte").setView(scroll).setNegativeButton("Abbrechen",null).setPositiveButton("Speichern",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                int[] parsed=new int[7];
+                for(int i=0;i<fields.length;i++){double n=Double.parseDouble(fields[i].getText().toString().trim().replace(',','.'));if(i>=4)n*=1000;if(!Double.isFinite(n)||Math.abs(n)>100000||Math.abs(n-Math.rint(n))>.0001)throw new IllegalArgumentException();parsed[i]=(int)Math.rint(n);}
+                new VrManualProfile(optics.name,parsed[0],parsed[1],parsed[2],optics.alignment,parsed[3],parsed[4],parsed[5],parsed[6]); // validates all before saving
+                optics=optics.set("screenToLens",parsed[1]).set("verticalDistance",parsed[2]).set("k1",parsed[4]).set("k2",parsed[5]).set("k3",parsed[6]);
+                config=new VrMath.Config(config.width,config.distance,config.x,config.y,parsed[0]/1000f,config.warp,parsed[3],config.dwell);
+                prefs.saveOptics(optics);prefs.save(config);d.dismiss();render();
+            }catch(RuntimeException e){Toast.makeText(this,"Bitte gültige Werte im Einstellbereich eingeben (K1–K3: −2 bis +3).",Toast.LENGTH_LONG).show();}
+        }));d.show();
+    }
+    private void applyManual(VrManualProfile manual){
+        config=prefs.importManual(manual,config);profile=null;optics=prefs.optics();render();
+        Toast.makeText(this,"Manuelles Brillenprofil übernommen",Toast.LENGTH_SHORT).show();
+    }
+    private void chooseManualFile(){
+        try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,MANUAL_FILE);}
+        catch(RuntimeException e){Toast.makeText(this,"Dateiauswahl nicht verfügbar",Toast.LENGTH_SHORT).show();}
+    }
+    private void importManualText(String raw){
+        try{
+            java.util.List<VrManualProfile> list=VrManualProfile.parse(raw);
+            if(list.size()==1){applyManual(list.get(0));return;}
+            String[] names=new String[list.size()];for(int i=0;i<names.length;i++)names[i]=list.get(i).optics.name;
+            new AlertDialog.Builder(this).setTitle("Brillenprofil wählen").setItems(names,(d,w)->applyManual(list.get(w))).setNegativeButton("Abbrechen",null).show();
+        }catch(IllegalArgumentException e){new AlertDialog.Builder(this).setTitle("Profil nicht importiert").setMessage(e.getMessage()).setPositiveButton("OK",null).show();}
+    }
+    private void readManualFile(android.net.Uri uri){
+        new Thread(()->{
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                if(in==null)throw new java.io.IOException();byte[] b=new byte[4096];int count;
+                while((count=in.read(b))!=-1){if(out.size()+count>VrManualProfile.MAX_BYTES)throw new java.io.IOException("Profil-Datei zu groß");out.write(b,0,count);}
+                String raw=new String(out.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);runOnUiThread(()->{if(!destroyed&&!isFinishing())importManualText(raw);});
+            }catch(Exception e){runOnUiThread(()->{if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("Profil nicht importiert").setMessage("Die Datei kann nicht gelesen werden oder ist größer als 64 KiB.").setPositiveButton("OK",null).show();});}
+        },"vr-manual-profile").start();
+    }
     private void pasteProfile(){
-        EditText edit=new EditText(this);edit.setSingleLine(false);edit.setHint("https://google.com/cardboard/cfg?p=…");edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        EditText edit=new EditText(this);edit.setSingleLine(false);edit.setHint("Cardboard-Link / VRMedia JSON");edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         new AlertDialog.Builder(this).setTitle("Cardboard-Profil").setView(edit).setNegativeButton("Abbrechen",null).setPositiveButton("Importieren",(d,w)->accept(edit.getText().toString())).show();
     }
     private void copyCode(String value){
@@ -90,7 +156,8 @@ public final class VrSetupActivity extends Activity {
         Toast.makeText(this,"Gelesener Code kopiert",Toast.LENGTH_SHORT).show();
     }
     private void accept(String value){
-        try{VrProfile parsed=VrProfile.parse(value);config=prefs.importProfile(parsed,config);profile=parsed;render();Toast.makeText(this,"Brillenprofil übernommen",Toast.LENGTH_SHORT).show();return;}
+        if(value!=null&&value.trim().startsWith("{")){importManualText(value);return;}
+        try{VrProfile parsed=VrProfile.parse(value);config=prefs.importProfile(parsed,config);profile=parsed;optics=prefs.optics();render();Toast.makeText(this,"Brillenprofil übernommen",Toast.LENGTH_SHORT).show();return;}
         catch(IllegalArgumentException ignored){}
         java.net.URI link=VrProfileLink.candidate(value);
         if(link!=null){
@@ -115,6 +182,6 @@ public final class VrSetupActivity extends Activity {
             else showUnrecognized(link,"Kein direktes Brillenprofil gefunden. Der Link ist möglicherweise abgelaufen oder verweist nur auf eine Herstellerseite. Verwende ein Standardprofil nur, wenn es zu deiner Brille passt, oder die manuelle Kalibrierung.");
         });},"vr-profile-link").start();
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==QR&&result==RESULT_OK&&data!=null)accept(data.getStringExtra("qr"));}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(result==RESULT_OK&&data!=null){if(request==QR)accept(data.getStringExtra("qr"));else if(request==MANUAL_FILE&&data.getData()!=null)readManualFile(data.getData());}}
     @Override protected void onDestroy(){destroyed=true;super.onDestroy();}
 }

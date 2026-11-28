@@ -17,11 +17,32 @@ final class VrPreferences {
     VrProfile profile(){try{return VrProfile.parse(p.getString("profile",""));}catch(RuntimeException e){return null;}}
     VrMath.Config importProfile(VrProfile profile,VrMath.Config c){
         p.edit().putString("profile",profile.payload).apply();
+        saveOptics(VrOptics.fromCardboard(profile));
         VrMath.Config imported=new VrMath.Config(c.width,c.distance,c.x,c.y,profile.ipd,0,profile.verticalFov(),c.dwell||profile.button==0);
         save(imported);return imported;
     }
     VrMath.Config reset(){p.edit().clear().apply();return VrMath.Config.defaults();}
-    void clearProfile(){p.edit().remove("profile").apply();}
+    void clearProfile(){p.edit().remove("profile").apply();saveOptics(VrOptics.defaults());}
+    VrOptics optics(){
+        VrProfile profile=profile();
+        VrOptics d=profile==null?VrOptics.defaults():VrOptics.fromCardboard(profile);
+        if(!p.contains("opticsName"))return d; // legacy installations retain their existing QR/warp
+        float[] coefficients=new float[Math.max(3,Math.min(8,p.getInt("opticsCount",d.coefficients.length)))];
+        for(int i=0;i<coefficients.length;i++)coefficients[i]=p.getFloat("opticsK"+i,d.coefficient(i));
+        return new VrOptics(p.getString("opticsName",d.name),p.getFloat("opticsDistance",d.distance),p.getFloat("opticsTray",d.tray),
+            p.getInt("opticsAlignment",d.alignment),coefficients,d.angles,p.getBoolean("opticsCalibrated",d.calibrated),p.getBoolean("opticsEnabled",true));
+    }
+    void saveOptics(VrOptics o){
+        SharedPreferences.Editor e=p.edit().putString("opticsName",o.name).putFloat("opticsDistance",o.distance).putFloat("opticsTray",o.tray)
+            .putInt("opticsAlignment",o.alignment).putBoolean("opticsCalibrated",o.calibrated).putBoolean("opticsEnabled",o.enabled)
+            .putInt("opticsCount",o.coefficients.length);
+        for(int i=0;i<o.coefficients.length;i++)e.putFloat("opticsK"+i,o.coefficient(i));
+        e.apply();
+    }
+    VrMath.Config importManual(VrManualProfile manual,VrMath.Config c){
+        p.edit().remove("profile").apply();saveOptics(manual.optics);
+        VrMath.Config result=manual.apply(c);save(result);return result;
+    }
     boolean cinema(){return p.getBoolean("cinema",false);}
     void cinema(boolean value){p.edit().putBoolean("cinema",value).apply();}
     int dwellMs(){return Math.max(700,Math.min(3500,p.getInt("dwellMs",1450)));}

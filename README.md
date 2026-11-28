@@ -190,3 +190,20 @@ Medienanzeige überdecken dadurch keine Website-Elemente mehr. Der Bereich
 berücksichtigt auch Kameraaussparungen und schmale Fenster. Im Vollbild und
 VR bleibt die Leinwand frei; beim Inline-Video bleibt nur der physische
 Sicherheitsabstand. Die schwebende untere Browserleiste bleibt unverändert.
+
+### 1.6.5: Manuelle Headset-Optik
+
+- VR-Einrichtung: das bereitgestellte Profil „Meine Brille · 62 mm“ mit
+  55 mm Display–Linsenabstand, 35 mm vertikalem Abstand, mittiger Ausrichtung,
+  105° Sichtfeld sowie K1 = 0,404, K2 = 0,335, K3 = 0,000 ist als Voreinstellung
+  auswählbar. Vorhandene Profile werden beim Update nicht überschrieben.
+- VRMedia-JSON-Profile (Version 1) lassen sich offline über die Dateiauswahl
+  oder durch Einfügen des JSON importieren. Werte und Dateigröße werden geprüft.
+- Optische Kalibrierung mit radialem Polynom (K1–K3; höhere Cardboard-Koeffizienten
+  bleiben erhalten), Ausrichtungswahl, numerischer Eingabe, A/B-Schalter und
+  Live-Justierung im VR-Einstellungsmenü. Bei Ausrichtung „Zentriert“ ist der
+  vertikale Abstand ohne Wirkung. Das JSON-Sichtfeld wird als voller vertikaler
+  Winkel interpretiert; der ursprüngliche VRMedia-Renderer wurde nicht übernommen.
+- Die Korrektur wirkt auf die Stereo-Projektion, nicht auf das Seitenverhältnis
+  des Videos. Physische Bildschirmmaße bleiben eine Android-Metrik-Schätzung;
+  das tatsächliche optische Ergebnis muss mit der Brille geprüft werden.
