@@ -27,9 +27,9 @@ public final class SiteExceptionsCheck {
         expect(restored.contains("https://example.org:8443/b"));
         BlockedLog log=new BlockedLog();
         BlockedLog.Entry past=log.add("https://example.org/a","Pop-up");
-        expect(!past.allowed&&rules.contains(past.url));
+        expect(!past.allowed()&&rules.contains(past.url));
         BlockedLog.Entry next=log.add("https://example.org/b","Weiterleitung",true);
-        expect(next.allowed&&log.count()==2);
+        expect(next.allowed()&&log.count()==2);
         expect(log.snapshot().get(1)==past);
         System.out.println(count+" site exception checks passed.");
     }
