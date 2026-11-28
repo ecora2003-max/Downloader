@@ -13,6 +13,7 @@ final class GlassDrawable extends Drawable {
     private Bitmap backdrop;
     private final Path bubble=new Path(),bubbleEdge=new Path();
     private float pointerX, pointerHeight;
+    private boolean pointerTop;
     private final RectF area=new RectF(), edge=new RectF();
     private final float radius, density;
     private final boolean dark, advanced, selected;
@@ -32,8 +33,12 @@ final class GlassDrawable extends Drawable {
     }
     /** Extend the same material and rim into one continuous speech-bubble shape. */
     void setPointer(float x,float height){
-        if(pointerX==x&&pointerHeight==height)return;
-        pointerX=x;pointerHeight=Math.max(0,height);updateShaders();invalidateSelf();
+        setPointer(x,height,false);
+    }
+    void setTopPointer(float x,float height){setPointer(x,height,true);}
+    private void setPointer(float x,float height,boolean top){
+        if(pointerX==x&&pointerHeight==height&&pointerTop==top)return;
+        pointerTop=top;pointerX=x;pointerHeight=Math.max(0,height);updateShaders();invalidateSelf();
     }
     private void shape(Path path,RectF rect,float corner,float inset){
         path.reset();
@@ -53,6 +58,7 @@ final class GlassDrawable extends Drawable {
         }
         path.lineTo(l+cr,body);path.arcTo(l,body-2*cr,l+2*cr,body,90,90,false);
         path.lineTo(l,t+cr);path.arcTo(l,t,l+2*cr,t+2*cr,180,90,false);path.close();
+        if(pointerTop){Matrix mirror=new Matrix();mirror.setScale(1,-1,rect.centerX(),rect.centerY());path.transform(mirror);}
     }
     private void updateBackdrop(){
         if(backdrop==null||area.isEmpty()){frosted.setShader(null);return;}
@@ -104,7 +110,7 @@ final class GlassDrawable extends Drawable {
         }
     }
     @Override public void getOutline(Outline outline){if(!getBounds().isEmpty()){
-        Rect b=new Rect(getBounds());b.bottom-=Math.round(pointerHeight);
+        Rect b=new Rect(getBounds());if(pointerTop)b.top+=Math.round(pointerHeight);else b.bottom-=Math.round(pointerHeight);
         if(!b.isEmpty()){outline.setRoundRect(b,corner());outline.setAlpha(.28f);}
     }}
     @Override public void setAlpha(int a){alpha=a;invalidateSelf();}

@@ -15,6 +15,19 @@ final class BrowserChromePolicy {
     static float pointerTip(float buttonCenter,float bubbleLeft,float width){
         return Math.max(0,Math.min(width,buttonCenter-bubbleLeft));
     }
+    // The sole bottom swipe target is an existing tab, never a media destination.
+    static boolean allowWebTabSwipe(boolean browser,boolean addressFocused,boolean overlayOpen,int tabCount,boolean overAddress){
+        return browser&&!addressFocused&&!overlayOpen&&tabCount>1&&overAddress;
+    }
+    static int libraryTop(int reservedTop,int islandTop,int islandHeight,int gap){
+        return Math.max(reservedTop,islandTop+islandHeight)+gap;
+    }
+    static float libraryPointer(int islandLeft,int islandWidth,int counterWidth,int bubbleLeft,int bubbleWidth){
+        return pointerTip(islandLeft+islandWidth-counterWidth*.5f,bubbleLeft,bubbleWidth);
+    }
+    private static float unit(float progress){return Math.max(0,Math.min(1,progress));}
+    static int dimChromeAlpha(float progress){return Math.round(255*(1-.42f*unit(progress)));}
+    static float dimShortcutAlpha(float progress){return 1-.38f*unit(progress);}
     static int cameraHeight(int minHeight,int center,int top){return Math.max(minHeight,2*(center-top));}
     static int cameraBottomPadding(int height,int center,int top){return Math.max(0,height-2*(center-top));}
     /** Include the entire touch row, the clock/battery bounds and the safe camera inset. */
