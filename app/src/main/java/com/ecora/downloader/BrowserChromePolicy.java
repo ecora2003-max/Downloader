@@ -32,6 +32,11 @@ final class BrowserChromePolicy {
     static float inactiveControlAlpha(float progress){return 1-.52f*unit(progress);}
     static float browserTileAlpha(float progress){return 1-.40f*unit(progress);}
     static float browserContentAlpha(float progress){return 1-.36f*unit(progress);}
+    // Subtle material-only transparency; foreground content remains fully opaque.
+    static final int NOTCH_SURFACE_ALPHA=218;
+    static int protectionContentHeight(int viewport,int minimum){return Math.max(viewport,minimum);}
+    static int grantedOverlayHeight(int viewport,int maximum,int margin){return Math.max(0,Math.min(maximum,viewport-2*margin));}
+    static float grantedBackdropAlpha(float progress){return 1-.55f*unit(progress);}
     // A restrained 4dp maximum, with enough cached steps for the short fade.
     static final int BROWSER_BLUR_STEPS=20;
     static int browserBlurStep(float progress){return Math.round(BROWSER_BLUR_STEPS*unit(progress));}
