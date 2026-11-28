@@ -8,6 +8,10 @@ final class BrowserChromePolicyCheck {
         check(!BrowserChromePolicy.showStatusGradient(false,true,true,false));
         check(!BrowserChromePolicy.showStatusGradient(false,false,false,false));
         check(!BrowserChromePolicy.showStatusGradient(false,false,true,true));
+        check(BrowserChromePolicy.tabCardHeight(180,16,83,280)==299);
+        check(BrowserChromePolicy.tabCardHeight(320,16,83,280)==363);
+        check(BrowserChromePolicy.tabCardHeight(90,16,83,280)==181);
+        check(BrowserChromePolicy.tabCardHeight(2,16,83,280)==84);
         check(BrowserChromePolicy.menuWidth(400,288,8)==288);
         check(BrowserChromePolicy.menuWidth(270,288,8)==254);
         check(BrowserChromePolicy.menuWidth(10,288,8)==0);
