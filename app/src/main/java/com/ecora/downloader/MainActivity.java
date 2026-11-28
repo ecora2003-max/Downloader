@@ -531,8 +531,11 @@ public class MainActivity extends Activity {
     private ListView protectionList,grantedList;
     private ScrollView protectionHome;
     private LinearLayout protectionBody,grantedOverlay;
-    private LinearLayout blockedCard,blockedHeader,blockedDetails;
-    private Button blockedDisclosure;
+    private LinearLayout blockedCard,blockedHeader,blockedDetails,siteCard,siteHeader,siteDetails;
+    private Button blockedDisclosure,siteDisclosure,activateSiteButton;
+    private Switch siteProtectionSwitch;
+    private BaseAdapter siteAdapter;
+    private boolean siteLogExpanded;
     private boolean blockedLogExpanded=true;
     private ValueAnimator blockedFoldAnimator;
     private View grantedScrim;
@@ -576,6 +579,7 @@ public class MainActivity extends Activity {
     private BrowserTab activeTab;
     private final Bookmarks bookmarks=new Bookmarks();
     private final SiteExceptions exceptions=new SiteExceptions();
+    private final WebsiteProtection websiteProtection=new WebsiteProtection();
     private static final NetworkBlocker NETWORK=BlocklistUpdater.POLICY;
     private Button blocklistUpdateButton;
     private TextView blocklistStatus;
@@ -709,7 +713,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         initPalette();
-        loadBookmarks();loadExceptions();loadNetworkSettings();installNetworkWorkerFilter();
+        loadBookmarks();loadExceptions();loadWebsiteProtection();loadNetworkSettings();installNetworkWorkerFilter();
         try (java.io.InputStream input = getAssets().open("overlay_blocker.js");
              java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096]; int n;
@@ -941,6 +945,7 @@ public class MainActivity extends Activity {
     private void toggleSiteProtection(){
         BrowserTab tab=activeTab;
         if(tab==null||tab.closed)return;
+        if(tab.guard.websiteProtected()){toast("Websitespezifischer Seitenschutz ist aktiv");return;}
         boolean enabled=!tab.guard.enabled();
         tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;
         refreshControls();
@@ -1348,7 +1353,7 @@ public class MainActivity extends Activity {
         if(tab==null){toast("Maximal "+MAX_TABS+" Tabs.");return;}
         selectTab(tab);
         String target=url!=null&&MediaClassifier.https(url)?url:HOME_URL;
-        tab.guard.authorize(target);tab.page=target;address.setText(target);tab.view.loadUrl(target);
+        authorizeNavigation(tab,target);tab.page=target;address.setText(target);tab.view.loadUrl(target);
     }
 
     private void selectTab(BrowserTab tab) {
@@ -1533,7 +1538,7 @@ public class MainActivity extends Activity {
                 if(!tab.guard.allowMainFrame(url,req.isRedirect())){
                     if(exceptions.contains(url)){
                         recordNavigation(tab,url,"Weiterleitung",true);
-                        tab.lastReportedUrl=url;tab.guard.authorize(url);return false;
+                        tab.lastReportedUrl=url;authorizeNavigation(tab,url);return false;
                     }
                     recordBlocked(tab,url,"Weiterleitung");return true;
                 }
@@ -1562,7 +1567,7 @@ public class MainActivity extends Activity {
                 identifyOpenedPopup(tab,url);
                 if(!tab.guard.allowMainFrame(url,false)&&exceptions.contains(url)){
                     if(!url.equals(tab.lastReportedUrl))recordNavigation(tab,url,"Weiterleitung",true);
-                    tab.lastReportedUrl=url;tab.guard.authorize(url);
+                    tab.lastReportedUrl=url;authorizeNavigation(tab,url);
                 }
                 boolean reported=url.equals(tab.lastReportedUrl);
                 tab.lastReportedUrl="";
@@ -1578,13 +1583,13 @@ public class MainActivity extends Activity {
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
                 if(tab==activeTab)cancelWebContext();
-                tab.guard.started(url);tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;tab.pageBackground=0;
+                tab.guard.started(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.generation++;tab.page=url;tab.title="";tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;tab.pageBackground=0;
                 if(tab==activeTab){clearGlassBackdrops();collapseChrome(false);if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
             }
             @Override public void doUpdateVisitedHistory(WebView w,String url,boolean reload){
                 if(tab.closed||!MediaClassifier.https(url)||!tab.guard.allowMainFrame(url,false))return;
-                tab.guard.visited(url);tab.page=url;
+                tab.guard.visited(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.page=url;
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
             @Override public void onPageCommitVisible(WebView w,String url){
@@ -1593,7 +1598,7 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView w,String url){
                 if(tab.closed)return;
                 if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
-                    tab.guard.finished(url);tab.recovering=false;tab.page=url;
+                    tab.guard.finished(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.recovering=false;tab.page=url;
                     if(tab!=activeTab)scanOverlays(tab);
                     if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();readPageTint(tab);}
                 }
@@ -1794,6 +1799,24 @@ public class MainActivity extends Activity {
                 saveNetworkSettings();toast("Seite bei Bedarf neu laden");backToList.run();
             }).show();
     }
+    private void authorizeNavigation(BrowserTab tab,String url){
+        tab.guard.setWebsiteProtection(websiteProtection.applies(url));
+        tab.guard.authorize(url);
+    }
+    private void loadWebsiteProtection(){
+        android.content.SharedPreferences p=getSharedPreferences("website_protection",MODE_PRIVATE);
+        websiteProtection.setEnabled(p.getBoolean("enabled",true));
+        for(String host:p.getStringSet("hosts",new HashSet<String>()))websiteProtection.restore(host);
+    }
+    private void saveWebsiteProtection(){
+        getSharedPreferences("website_protection",MODE_PRIVATE).edit()
+            .putBoolean("enabled",websiteProtection.enabled())
+            .putStringSet("hosts",new HashSet<>(websiteProtection.snapshot())).apply();
+        for(BrowserTab tab:tabs)if(!tab.closed)
+            tab.guard.setWebsiteProtection(websiteProtection.applies(tab.guard.anchor()));
+        if(siteAdapter!=null)siteAdapter.notifyDataSetChanged();
+        refreshControls();
+    }
     private void loadExceptions(){
         for(String key:getSharedPreferences("site_exceptions",MODE_PRIVATE).getStringSet("hosts",new HashSet<String>()))
             exceptions.restore(key);
@@ -1831,6 +1854,16 @@ public class MainActivity extends Activity {
         if(loggedTab!=tab||protectionSwitch==null)return;
         bindingProtection=true;
         protectionSwitch.setChecked(tab.guard.enabled());
+        protectionSwitch.setEnabled(!tab.guard.websiteProtected());
+        protectionSwitch.setAlpha(tab.guard.websiteProtected()?.65f:1f);
+        if(siteProtectionSwitch!=null)siteProtectionSwitch.setChecked(websiteProtection.enabled());
+        if(activateSiteButton!=null){
+            boolean saved=websiteProtection.contains(tab.page);
+            boolean active=saved&&websiteProtection.enabled();
+            activateSiteButton.setText(active?"Seitenschutz für diese Website aktiv":"Seitenschutz für diese Website aktivieren");
+            activateSiteButton.setEnabled(!active&&SiteExceptions.key(tab.page)!=null);
+            activateSiteButton.setAlpha(activateSiteButton.isEnabled()?1f:.65f);
+        }
         internalSwitch.setChecked(tab.guard.internalBlocked());internalSwitch.setEnabled(tab.guard.enabled());internalSwitch.setAlpha(tab.guard.enabled()?1f:.45f);
         overlaySwitch.setChecked(tab.overlayProtection);overlaySwitch.setEnabled(!overlayScript.isEmpty());
         overlaySwitch.setText("Adblocker (Ausblenden)"+(tab.overlayProtection&&tab.hiddenOverlays>0?" • "+tab.hiddenOverlays:""));
@@ -1869,7 +1902,7 @@ public class MainActivity extends Activity {
         blockedCard=vertical();blockedCard.setPadding(dp(10),dp(8),dp(10),dp(8));
         blockedCard.setBackground(glass(glassTint(92),24,true,false));
         blockedCard.setClipChildren(true);blockedCard.setClipToPadding(true);
-        body.addView(blockedCard,blockedLogExpanded?new LinearLayout.LayoutParams(-1,0,1):new LinearLayout.LayoutParams(-1,-2));
+        body.addView(blockedCard,new LinearLayout.LayoutParams(-1,dp(56)));
         LinearLayout logHeader=blockedHeader=horizontal();logHeader.setGravity(Gravity.CENTER_VERTICAL);
         navigationLogTitle=text("Blockierte Seitenwechsel • "+tab.log.blockedCount(),14,TEXT,true);
         logHeader.addView(navigationLogTitle,new LinearLayout.LayoutParams(0,-2,1));
@@ -1894,7 +1927,7 @@ public class MainActivity extends Activity {
             float centerX=logHeader.getLeft()+logTitle.getLeft()+glyph.exactCenterX();
             int inset=BrowserChromePolicy.diagonalHeadingInset(centerY,centerX);
             if(logTitle.getPaddingLeft()!=inset)logTitle.setPadding(inset,0,0,0);
-            if(!blockedLogExpanded&&blockedFoldAnimator==null)layoutProtectionLayers();
+            if(blockedFoldAnimator==null)layoutProtectionLayers();
         };
         logHeader.addOnLayoutChangeListener(alignHeading);logTitle.addOnLayoutChangeListener(alignHeading);
         ListView list=protectionList=new ListView(this);
@@ -1958,6 +1991,17 @@ public class MainActivity extends Activity {
         blockedDetails.addView(grantedButton,new LinearLayout.LayoutParams(-1,dp(40)));
         blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
         blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        activateSiteButton=button("Seitenschutz für diese Website aktivieren",false);
+        activateSiteButton.setTextSize(13);activateSiteButton.setSingleLine(false);
+        activateSiteButton.setMaxLines(2);
+        activateSiteButton.setOnClickListener(v->{
+            if(!protectionOpen||loggedTab!=tab||SiteExceptions.key(tab.page)==null)return;
+            websiteProtection.add(tab.page);websiteProtection.setEnabled(true);
+            saveWebsiteProtection();
+        });
+        LinearLayout.LayoutParams activateParams=new LinearLayout.LayoutParams(-1,dp(48));activateParams.topMargin=dp(4);
+        blockedDetails.addView(activateSiteButton,activateParams);
+        buildWebsiteProtectionCard(body);
         networkLogButton=button("Netzwerkprotokoll • "+NETWORK.total(),false);
         networkLogButton.setTextColor(ACCENT);
         networkLogButton.setContentDescription("Netzwerkprotokoll; lange drücken für Blocklisten-Einstellungen");
@@ -1975,7 +2019,7 @@ public class MainActivity extends Activity {
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
         });
         protectionSwitch.setOnCheckedChangeListener((v,enabled)->{
-            if(bindingProtection||tab.closed)return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;refreshControls();
+            if(bindingProtection||tab.closed||tab.guard.websiteProtected())return;tab.guard.setEnabled(enabled,tab.page);tab.recovering=false;refreshControls();
         });
         internalSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection||tab.closed)return;tab.guard.setInternalBlocked(enabled,tab.page);tab.recovering=false;refreshControls();
@@ -2058,91 +2102,160 @@ public class MainActivity extends Activity {
         grantedOverlay.addView(grantedList,new LinearLayout.LayoutParams(-1,0,1));
         grantedOverlay.setVisibility(View.GONE);
     }
+    private void buildWebsiteProtectionCard(LinearLayout body){
+        siteCard=vertical();siteCard.setPadding(dp(10),dp(8),dp(10),dp(8));
+        siteCard.setBackground(glass(glassTint(92),24,true,false));
+        siteCard.setClipChildren(true);siteCard.setClipToPadding(true);
+        LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(-1,dp(56));cardParams.topMargin=dp(6);
+        body.addView(siteCard,cardParams);
+        siteHeader=horizontal();siteHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading=text("Websitespezifischer Seitenschutz",14,TEXT,true);
+        siteHeader.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        siteProtectionSwitch=protectionToggle("");
+        siteProtectionSwitch.setContentDescription("Websitespezifischen Seitenschutz ein- oder ausschalten");
+        siteHeader.addView(siteProtectionSwitch,new LinearLayout.LayoutParams(-2,dp(40)));
+        siteProtectionSwitch.setOnCheckedChangeListener((v,enabled)->{
+            if(bindingProtection)return;
+            websiteProtection.setEnabled(enabled);saveWebsiteProtection();
+        });
+        siteDisclosure=iconButton(siteLogExpanded?"up":"down","Websitespezifischen Seitenschutz umschalten",19);
+        siteDisclosure.setBackground(glass(glassTint(90),18,true,false));
+        LinearLayout.LayoutParams toggleParams=new LinearLayout.LayoutParams(dp(38),dp(36));toggleParams.leftMargin=dp(3);
+        siteHeader.addView(siteDisclosure,toggleParams);
+        siteDisclosure.setOnClickListener(v->toggleProtectionCard(false));
+        siteCard.addView(siteHeader,new LinearLayout.LayoutParams(-1,-2));
+        View.OnLayoutChangeListener alignHeading=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(heading.getBaseline()<0)return;
+            android.graphics.Rect glyph=new android.graphics.Rect();
+            heading.getPaint().getTextBounds("W",0,1,glyph);
+            float cy=siteHeader.getTop()+heading.getTop()+heading.getBaseline()+glyph.exactCenterY();
+            int inset=BrowserChromePolicy.diagonalHeadingInset(cy,siteHeader.getLeft()+heading.getLeft()+glyph.exactCenterX());
+            if(heading.getPaddingLeft()!=inset)heading.setPadding(inset,0,0,0);
+            if(blockedFoldAnimator==null)layoutProtectionLayers();
+        };
+        siteHeader.addOnLayoutChangeListener(alignHeading);heading.addOnLayoutChangeListener(alignHeading);
+        siteDetails=vertical();siteDetails.setClipChildren(true);siteDetails.setClipToPadding(true);
+        siteCard.addView(siteDetails,new LinearLayout.LayoutParams(-1,0,1));
+        ListView sites=new ListView(this);sites.setDivider(new android.graphics.drawable.ColorDrawable(LiquidPalette.withAlpha(BORDER,130)));
+        sites.setDividerHeight(dp(1));sites.setNestedScrollingEnabled(true);
+        sites.setPadding(0,dp(5),0,dp(5));sites.setClipToPadding(false);
+        siteAdapter=new BaseAdapter(){
+            private List<String> hosts=websiteProtection.snapshot();
+            @Override public void notifyDataSetChanged(){hosts=websiteProtection.snapshot();super.notifyDataSetChanged();}
+            public int getCount(){return Math.max(1,hosts.size());}
+            public Object getItem(int p){return hosts.isEmpty()?null:hosts.get(p);}
+            public long getItemId(int p){return p;}
+            @Override public boolean areAllItemsEnabled(){return false;}
+            @Override public boolean isEnabled(int p){return !hosts.isEmpty();}
+            public View getView(int p,View old,ViewGroup parent){
+                if(hosts.isEmpty()){
+                    TextView empty=text("Keine Websites gespeichert",13,MUTED,false);
+                    empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(18),0,dp(18));return empty;
+                }
+                String host=hosts.get(p);
+                LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(2),dp(7),0,dp(7));
+                TextView name=text(host,14,TEXT,false);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                Button remove=button("Entfernen",false);remove.setTextColor(WARN_TEXT);remove.setTextSize(12);remove.setFocusable(false);
+                remove.setContentDescription("Entfernen: "+host);
+                remove.setOnClickListener(v->{if(protectionOpen&&websiteProtection.remove(host))saveWebsiteProtection();});
+                LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(90),dp(36));action.leftMargin=dp(6);row.addView(remove,action);
+                return row;
+            }
+        };
+        sites.setAdapter(siteAdapter);
+        siteDetails.addView(sites,new LinearLayout.LayoutParams(-1,0,1));
+        updateSiteDisclosure();
+        finishCardDetails(siteDetails,siteLogExpanded);
+    }
+    private void updateSiteDisclosure(){
+        if(siteDisclosure==null)return;
+        setIcon(siteDisclosure,siteLogExpanded?"up":"down",TEXT,19,false);
+        siteDisclosure.setContentDescription(siteLogExpanded?"Websitespezifischen Seitenschutz einklappen":"Websitespezifischen Seitenschutz ausklappen");
+        if(Build.VERSION.SDK_INT>=30)siteDisclosure.setStateDescription(siteLogExpanded?"Ausgeklappt":"Eingeklappt");
+    }
     private void updateBlockedDisclosure(){
         if(blockedDisclosure==null)return;
         setIcon(blockedDisclosure,blockedLogExpanded?"up":"down",TEXT,19,false);
         blockedDisclosure.setContentDescription(blockedLogExpanded?"Blockierte Seitenwechsel einklappen":"Blockierte Seitenwechsel ausklappen");
         if(Build.VERSION.SDK_INT>=30)blockedDisclosure.setStateDescription(blockedLogExpanded?"Ausgeklappt":"Eingeklappt");
     }
-    private int blockedHeaderHeight(){
-        if(blockedHeader==null||blockedCard==null)return dp(56);
-        return Math.max(dp(40),blockedHeader.getHeight())+blockedCard.getPaddingTop()+blockedCard.getPaddingBottom();
+    private int cardHeaderHeight(LinearLayout card,LinearLayout header){
+        if(card==null||header==null)return dp(56);
+        return Math.max(dp(40),header.getMeasuredHeight())+card.getPaddingTop()+card.getPaddingBottom();
     }
     private int protectionOtherHeight(){
-        if(protectionBody==null)return 0;
-        int height=protectionBody.getPaddingTop()+protectionBody.getPaddingBottom();
-        for(int i=0;i<protectionBody.getChildCount();i++){
-            View child=protectionBody.getChildAt(i);
-            if(child==blockedCard||child.getVisibility()==View.GONE)continue;
-            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)child.getLayoutParams();
-            height+=child.getMeasuredHeight()+lp.topMargin+lp.bottomMargin;
+        // The fixed rows below the cards retain their exact dimensions. Include
+        // both the body padding and the gap between the two disclosure cards.
+        return dp(4)*2+dp(6)+dp(42)+dp(6)+dp(1)+dp(12)+dp(6)+4*dp(45);
+    }
+    private int[] protectionTargets(){
+        return BrowserChromePolicy.protectionCardHeights(protectionPage.getHeight(),protectionOtherHeight(),
+            cardHeaderHeight(blockedCard,blockedHeader),cardHeaderHeight(siteCard,siteHeader),
+            dp(40)+dp(48)+dp(4)+dp(72),dp(84),blockedLogExpanded,siteLogExpanded);
+    }
+    private void setProtectionHeights(int a,int b,int total){
+        if(blockedCard==null||siteCard==null||protectionBody==null)return;
+        for(View v:new View[]{blockedCard,siteCard,protectionBody}){
+            int h=v==blockedCard?a:v==siteCard?b:total;
+            ViewGroup.LayoutParams lp=v.getLayoutParams();
+            if(lp.height!=h){lp.height=h;v.setLayoutParams(lp);}
         }
-        return height;
     }
-    private void setBlockedCardHeight(int height,float weight){
-        if(blockedCard==null)return;
-        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)blockedCard.getLayoutParams();
-        if(lp.height!=height||lp.weight!=weight){lp.height=height;lp.weight=weight;blockedCard.setLayoutParams(lp);}
-    }
-    private void finishBlockedFold(){
-        if(blockedCard==null||blockedDetails==null)return;
-        blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
-        blockedDetails.setAlpha(1f);
-        blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        // The expanded card takes exactly the remaining space; the closed card
-        // measures to the header alone, independent of the number of log rows.
-        setBlockedCardHeight(blockedLogExpanded?0:ViewGroup.LayoutParams.WRAP_CONTENT,blockedLogExpanded?1f:0f);
-        layoutProtectionLayers();
+    private void finishCardDetails(View details,boolean expanded){
+        if(details==null)return;
+        details.setVisibility(expanded?View.VISIBLE:View.GONE);details.setAlpha(1f);
+        details.setImportantForAccessibility(expanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
     private void cancelBlockedFold(){
         if(blockedFoldAnimator!=null){
             ValueAnimator previous=blockedFoldAnimator;blockedFoldAnimator=null;previous.cancel();
         }
     }
-    private void toggleBlockedLog(){
-        if(!protectionOpen||grantedOpen||blockedCard==null||blockedDetails==null)return;
+    private void toggleBlockedLog(){toggleProtectionCard(true);}
+    private void toggleProtectionCard(boolean blocked){
+        if(!protectionOpen||grantedOpen||blockedCard==null||siteCard==null)return;
         cancelBlockedFold();
-        blockedLogExpanded=!blockedLogExpanded;updateBlockedDisclosure();
-        int from=blockedCard.getHeight(),header=blockedHeaderHeight();
-        int expanded=BrowserChromePolicy.protectionContentHeight(protectionPage.getHeight(),dp(420));
-        int to=BrowserChromePolicy.protectionCardHeight(expanded,protectionOtherHeight(),header,blockedLogExpanded);
-        if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||from<=0||from==to){
-            finishBlockedFold();return;
+        if(blocked)blockedLogExpanded=!blockedLogExpanded;else siteLogExpanded=!siteLogExpanded;
+        updateBlockedDisclosure();updateSiteDisclosure();
+        int a=blockedCard.getHeight(),b=siteCard.getHeight(),total=protectionBody.getHeight();
+        int[] target=protectionTargets();
+        if(!blockedCard.isLaidOut()||paused||!ValueAnimator.areAnimatorsEnabled()||a<=0||b<=0){
+            finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
+            layoutProtectionLayers();return;
         }
-        // Freeze the weighted card at the current height before making its content
-        // visible. Animating the actual measured height moves every sibling smoothly.
-        setBlockedCardHeight(from,0f);
-        if(blockedDetails.getVisibility()!=View.VISIBLE){blockedDetails.setAlpha(0f);blockedDetails.setVisibility(View.VISIBLE);}
-        blockedDetails.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        final float startAlpha=blockedDetails.getAlpha(),endAlpha=blockedLogExpanded?1f:0f;
+        for(View details:new View[]{blockedDetails,siteDetails}){
+            if(details.getVisibility()!=View.VISIBLE){details.setAlpha(0f);details.setVisibility(View.VISIBLE);}
+            details.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        final float alphaA=blockedDetails.getAlpha(),alphaB=siteDetails.getAlpha();
+        final float endA=blockedLogExpanded?1f:0f,endB=siteLogExpanded?1f:0f;
         ValueAnimator animator=ValueAnimator.ofFloat(0f,1f);blockedFoldAnimator=animator;
         animator.setDuration(180);animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
-        animator.addUpdateListener(a->{
-            if(blockedFoldAnimator!=a||blockedCard==null||blockedDetails==null)return;
-            float p=(Float)a.getAnimatedValue();
-            setBlockedCardHeight(BrowserChromePolicy.foldHeight(from,to,p),0f);
-            blockedDetails.setAlpha(startAlpha+(endAlpha-startAlpha)*p);
+        animator.addUpdateListener(v->{
+            if(blockedFoldAnimator!=v||blockedCard==null||siteCard==null)return;
+            float p=(Float)v.getAnimatedValue();
+            setProtectionHeights(BrowserChromePolicy.foldHeight(a,target[0],p),
+                BrowserChromePolicy.foldHeight(b,target[1],p),BrowserChromePolicy.foldHeight(total,target[2],p));
+            blockedDetails.setAlpha(alphaA+(endA-alphaA)*p);siteDetails.setAlpha(alphaB+(endB-alphaB)*p);
         });
         animator.addListener(new AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(Animator animation){
                 if(blockedFoldAnimator!=animation)return;
-                blockedFoldAnimator=null;finishBlockedFold();
+                blockedFoldAnimator=null;
+                finishCardDetails(blockedDetails,blockedLogExpanded);finishCardDetails(siteDetails,siteLogExpanded);
+                layoutProtectionLayers();
             }
         });
-        layoutProtectionLayers();animator.start();
+        animator.start();
     }
     private void layoutProtectionLayers(){
-        if(!protectionOpen||protectionPage==null||protectionBody==null)return;
+        if(!protectionOpen||protectionPage==null||protectionBody==null||siteCard==null)return;
         int height=protectionPage.getHeight();
         if(height<=0)return;
-        // Weight consumes the space not used by the network row and four switches.
-        // On compact VR/landscape surfaces the outer scroll still reaches every control.
-        int minimum=dp(420);
-        if(!blockedLogExpanded&&blockedFoldAnimator==null&&blockedHeader!=null&&blockedHeader.isLaidOut())
-            minimum=blockedHeaderHeight()+protectionOtherHeight();
-        int bodyHeight=BrowserChromePolicy.protectionContentHeight(height,minimum);
-        ViewGroup.LayoutParams body=protectionBody.getLayoutParams();
-        if(body.height!=bodyHeight){body.height=bodyHeight;protectionBody.setLayoutParams(body);}
+        if(blockedFoldAnimator==null){
+            int[] target=protectionTargets();setProtectionHeights(target[0],target[1],target[2]);
+        }
         if(grantedOverlay!=null){
             ViewGroup.LayoutParams modal=grantedOverlay.getLayoutParams();
             int h=BrowserChromePolicy.grantedOverlayHeight(height,dp(390),dp(8));
@@ -2204,6 +2317,7 @@ public class MainActivity extends Activity {
         internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;networkLogButton=null;
         protectionList=null;protectionHome=null;protectionBody=null;
         blockedCard=null;blockedHeader=null;blockedDetails=null;blockedDisclosure=null;
+        siteCard=null;siteHeader=null;siteDetails=null;siteDisclosure=null;siteProtectionSwitch=null;siteAdapter=null;activateSiteButton=null;
         grantedButton=null;grantedOverlay=null;grantedScrim=null;grantedList=null;grantedAdapter=null;grantedOrigin=null;grantedBlur=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }
@@ -2615,7 +2729,7 @@ public class MainActivity extends Activity {
         if(vr!=null)vr.showKeyboard(false);
         cancelWebContext();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
-        address.clearFocus();address.setText(url);show("browser");activeTab.recovering=false;activeTab.guard.authorize(url);web.loadUrl(url);
+        address.clearFocus();address.setText(url);show("browser");activeTab.recovering=false;authorizeNavigation(activeTab,url);web.loadUrl(url);
     }
     private void reloadCurrentPage(){
         if(vr!=null)vr.showKeyboard(false);
@@ -2624,7 +2738,7 @@ public class MainActivity extends Activity {
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);
         address.clearFocus();address.setText(tab.page);show("browser");
         tab.recovering=false;tab.lastReportedUrl="";
-        tab.guard.authorize(tab.page);
+        authorizeNavigation(tab,tab.page);
         // Keep the actual WebView, history, per-tab settings and navigation log.
         // Reload rather than loading the address currently typed into the address field.
         tab.view.reload();
@@ -2636,7 +2750,7 @@ public class MainActivity extends Activity {
         if(index<0||index>=list.getSize())return;
         String url=list.getItemAtIndex(index).getUrl();
         if(!MediaClassifier.https(url))return;
-        activeTab.recovering=false;activeTab.guard.authorize(url);show("browser");web.goBackOrForward(offset);
+        activeTab.recovering=false;authorizeNavigation(activeTab,url);show("browser");web.goBackOrForward(offset);
     }
     private void scanOverlays(BrowserTab tab){
         if(closed||tab.closed||overlayScript.isEmpty()||!MediaClassifier.https(tab.page))return;
