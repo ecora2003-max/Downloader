@@ -26,8 +26,13 @@ final class LiquidPaletteCheck {
         check((LiquidPalette.materialTint(night,night,0xffffffff,true,false)>>>24)==224,"dark controls legible on light page");
         check((LiquidPalette.materialTint(day,day,0xffffffff,false,false)>>>24)==188,"translucent on light page");
         check((LiquidPalette.materialTint(day,day,0xff000000,false,false)>>>24)==224,"light controls legible on dark page");
-        check((LiquidPalette.materialTint(night,night,0xff202124,true,true)>>>24)==220,"menu strengthens tint");
-        check((LiquidPalette.materialTint(day,day,0xff000000,false,true)>>>24)==232,"opposite page menu tint");
+        check((LiquidPalette.materialTint(night,night,0xff202124,true,true)>>>24)==152,"menu is more translucent than main bar");
+        check((LiquidPalette.materialTint(day,day,0xff000000,false,true)>>>24)==184,"opposite page menu tint stays readable but lighter");
+        for(boolean dark:new boolean[]{false,true})for(int bg:new int[]{0xff000000,0xffffffff}){
+            int palette=dark?night:day;
+            check((LiquidPalette.materialTint(palette,palette,bg,dark,true)>>>24)<
+                (LiquidPalette.materialTint(palette,palette,bg,dark,false)>>>24),"menu hierarchy independent of page brightness");
+        }
         check(!LiquidPalette.isLight(LiquidPalette.materialTint(night,0xffffffff,0xffffffff,true,false)),"website cannot override theme");
         check(LiquidPalette.isLight(LiquidPalette.materialTint(day,0xff000000,0xff000000,false,false)),"dark hint cannot override day theme");
         System.out.println("LiquidPalette: "+count+" checks passed");
