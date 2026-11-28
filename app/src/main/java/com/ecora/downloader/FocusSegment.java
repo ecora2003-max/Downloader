@@ -16,12 +16,11 @@ final class FocusSegment extends LinearLayout {
     FocusSegment(Context context,Drawable focus){
         super(context);this.focus=focus;setOrientation(HORIZONTAL);setWillNotDraw(false);
     }
-    float position(){return position;}
     void select(int index,boolean animated){
         if(selected==index)return;
         selectFrom(selected<0?index:position,index,animated&&selected>=0);
     }
-    void selectFrom(float from,int index,boolean animated){
+    private void selectFrom(float from,int index,boolean animated){
         if(animator!=null){animator.cancel();animator=null;}
         selected=index;position=from;scaleX=scaleY=1;contact=0;
         if(!animated||!ValueAnimator.areAnimatorsEnabled()||Math.abs(from-index)<.001f){
