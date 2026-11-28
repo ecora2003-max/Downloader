@@ -29,6 +29,12 @@ final class BrowserChromePolicy {
     static float toolPointer(int menuLeft,int buttonLeft,int buttonWidth,int bubbleLeft,int bubbleWidth){
         return pointerTip(menuLeft+buttonLeft+buttonWidth*.5f,bubbleLeft,bubbleWidth);
     }
+    static int toolbarBottom(int systemBottom,int keyboardBottom,boolean editingAddress){
+        return editingAddress?Math.max(systemBottom,keyboardBottom):systemBottom;
+    }
+    static boolean toolbarCovered(int systemBottom,int keyboardBottom,boolean editingAddress){
+        return !editingAddress&&keyboardBottom>systemBottom;
+    }
     static int diagonalHeadingInset(float glyphCenterY,float glyphCenterX){
         return Math.max(0,Math.round(glyphCenterY-glyphCenterX));
     }
