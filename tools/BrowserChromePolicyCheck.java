@@ -87,6 +87,11 @@ final class BrowserChromePolicyCheck {
             float a=BrowserChromePolicy.inactiveControlAlpha(i/20f);
             check(a<=last&&a>=.47f);last=a;
         }
+        check(BrowserChromePolicy.browserTileAlpha(0)==1f&&BrowserChromePolicy.browserContentAlpha(0)==1f);
+        check(Math.abs(BrowserChromePolicy.browserTileAlpha(1)-.60f)<.001f);
+        check(Math.abs(BrowserChromePolicy.browserContentAlpha(1)-.64f)<.001f);
+        check(BrowserChromePolicy.browserTileAlpha(1)>BrowserChromePolicy.inactiveControlAlpha(1));
+        check(BrowserChromePolicy.browserContentAlpha(.5f)<1f&&BrowserChromePolicy.browserContentAlpha(.5f)>BrowserChromePolicy.browserContentAlpha(1));
         check(BrowserChromePolicy.allowWebTabSwipe(true,false,false,2,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(true,false,false,1,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(false,false,false,2,true));
