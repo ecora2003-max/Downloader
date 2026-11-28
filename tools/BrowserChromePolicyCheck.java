@@ -3,6 +3,18 @@ final class BrowserChromePolicyCheck {
     static int checks;
     static void check(boolean result){if(!result)throw new AssertionError("check "+checks);checks++;}
     public static void main(String[] args){
+        check(BrowserChromePolicy.showStatusGradient(false,false,true,false));
+        check(!BrowserChromePolicy.showStatusGradient(true,false,true,false));
+        check(!BrowserChromePolicy.showStatusGradient(false,true,true,false));
+        check(!BrowserChromePolicy.showStatusGradient(false,false,false,false));
+        check(!BrowserChromePolicy.showStatusGradient(false,false,true,true));
+        check(BrowserChromePolicy.menuWidth(400,288,8)==288);
+        check(BrowserChromePolicy.menuWidth(270,288,8)==254);
+        check(BrowserChromePolicy.menuWidth(10,288,8)==0);
+        check(BrowserChromePolicy.pointerTip(266,0,288)==266);
+        check(BrowserChromePolicy.pointerTip(366,100,288)==266);
+        check(BrowserChromePolicy.pointerTip(-2,0,288)==0);
+        check(BrowserChromePolicy.pointerTip(300,0,288)==288);
         check(BrowserChromePolicy.showStatus(false,false));
         check(!BrowserChromePolicy.showStatus(true,false));
         check(!BrowserChromePolicy.showStatus(false,true));
