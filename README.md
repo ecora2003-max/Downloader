@@ -233,3 +233,16 @@ auf das Netzwerkprotokoll zugänglich. Die automatische Aktualisierung
 bleibt unverändert. Beim Öffnen beider Notch-Blasen treten Browserinhalt
 und externe Bedienelemente animiert zurück; die untere Browserleiste
 bleibt etwas besser lesbar als zuvor.
+
+### 1.7.9: Blockierte Seitenwechsel direkt im Schutzcenter
+
+Eine größenadaptive Kachel zeigt die letzten blockierten Navigationsereignisse
+(neueste zuerst) mit direkten Freigeben/Blocken-Aktionen. Die Liste ist separat
+scrollbar, Netzwerkprotokoll und Schutzschalter bleiben darunter. Die gespeicherten
+Website-Freigaben sind in einer Glasblase über dem weich ausgeblendeten Schutzcenter
+abrufbar und können dort direkt wieder blockiert werden. Die bestehenden
+Freigabegrenzen (genauer HTTPS-Host inkl. Port und www-Variante) bleiben erhalten.
+
+Beide großen Notch-Blasen erhalten eine minimal transparentere Tönung
+(Deckkraft ca. 85,5 % statt 87,8 %), bei unveränderten Symbolen, Texten und
+Hintergrundanimationen.

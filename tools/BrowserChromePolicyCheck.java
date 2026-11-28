@@ -92,6 +92,17 @@ final class BrowserChromePolicyCheck {
         check(Math.abs(BrowserChromePolicy.browserContentAlpha(1)-.64f)<.001f);
         check(BrowserChromePolicy.browserTileAlpha(1)>BrowserChromePolicy.inactiveControlAlpha(1));
         check(BrowserChromePolicy.browserContentAlpha(.5f)<1f&&BrowserChromePolicy.browserContentAlpha(.5f)>BrowserChromePolicy.browserContentAlpha(1));
+        check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA==218);
+        check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.browserTileAlpha(1));
+        check(BrowserChromePolicy.NOTCH_SURFACE_ALPHA/255f>BrowserChromePolicy.inactiveControlAlpha(1));
+        check(BrowserChromePolicy.protectionContentHeight(700,420)==700);
+        check(BrowserChromePolicy.protectionContentHeight(260,420)==420);
+        check(BrowserChromePolicy.grantedOverlayHeight(700,390,8)==390);
+        check(BrowserChromePolicy.grantedOverlayHeight(260,390,8)==244);
+        check(BrowserChromePolicy.grantedOverlayHeight(10,390,8)==0);
+        check(BrowserChromePolicy.grantedBackdropAlpha(0)==1f);
+        check(Math.abs(BrowserChromePolicy.grantedBackdropAlpha(1)-.45f)<.001f);
+        check(BrowserChromePolicy.grantedBackdropAlpha(.5f)>BrowserChromePolicy.grantedBackdropAlpha(1));
         check(BrowserChromePolicy.browserBlurStep(0)==0);
         check(BrowserChromePolicy.browserBlurStep(-1)==0);
         check(BrowserChromePolicy.browserBlurStep(1)==BrowserChromePolicy.BROWSER_BLUR_STEPS);
