@@ -311,3 +311,14 @@ oder Ausschalten stellt die normale Tab-Einstellung wieder her.
 Freigaben, interne Navigation und Adblocker bleiben separate Einstellungen.
 Beide Karten teilen sich den verfügbaren Platz, mit scrollbaren Listen und
 gemeinsam animierten Höhenwechseln.
+
+### 1.8.7: Website-Regeln einzeln schalten
+
+Der Aktivieren-Button befindet sich am unteren Rand der ausgeklappten
+Website-Schutzkarte (B). Er fügt den aktuellen Host hinzu oder reaktiviert
+einen bereits gespeicherten Host. Der gemeinsame Schalter entfällt.
+Jede Website besitzt rechts ihren eigenen Schalter und „Entfernen“.
+Beim Update wird der frühere gemeinsame Schalter auf die vorhandenen
+Einträge übertragen; alle Einträge und individuellen Zustände bleiben
+lokal gespeichert. Die Karte der blockierten Navigationen (A) behält nur
+das Blockprotokoll mit Freigeben/Blocken und Freigegeben.
