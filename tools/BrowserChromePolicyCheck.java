@@ -92,6 +92,17 @@ final class BrowserChromePolicyCheck {
         check(Math.abs(BrowserChromePolicy.browserContentAlpha(1)-.64f)<.001f);
         check(BrowserChromePolicy.browserTileAlpha(1)>BrowserChromePolicy.inactiveControlAlpha(1));
         check(BrowserChromePolicy.browserContentAlpha(.5f)<1f&&BrowserChromePolicy.browserContentAlpha(.5f)>BrowserChromePolicy.browserContentAlpha(1));
+        check(BrowserChromePolicy.browserBlurStep(0)==0);
+        check(BrowserChromePolicy.browserBlurStep(-1)==0);
+        check(BrowserChromePolicy.browserBlurStep(1)==BrowserChromePolicy.BROWSER_BLUR_STEPS);
+        check(BrowserChromePolicy.browserBlurStep(2)==BrowserChromePolicy.BROWSER_BLUR_STEPS);
+        check(BrowserChromePolicy.browserBlurRadius(0,3)==0f);
+        check(BrowserChromePolicy.browserBlurRadius(BrowserChromePolicy.BROWSER_BLUR_STEPS,3)==12f);
+        int previousStep=0;
+        for(int i=0;i<=100;i++){
+            int step=BrowserChromePolicy.browserBlurStep(i/100f);
+            check(step>=previousStep&&step<=BrowserChromePolicy.BROWSER_BLUR_STEPS);previousStep=step;
+        }
         check(BrowserChromePolicy.allowWebTabSwipe(true,false,false,2,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(true,false,false,1,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(false,false,false,2,true));
