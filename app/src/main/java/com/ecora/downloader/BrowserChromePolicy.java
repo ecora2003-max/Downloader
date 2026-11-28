@@ -9,6 +9,11 @@ final class BrowserChromePolicy {
     static boolean showStatusGradient(boolean vr,boolean playing,boolean browser,boolean overview){
         return !vr&&!playing&&browser&&!overview;
     }
+    static final float TAB_CARD_OPACITY=.80f;
+    static int tabOverviewHeadingGapDp(int screenHeightDp){
+        return Math.max(12,Math.min(36,Math.round(screenHeightDp*.036f)));
+    }
+    static int tabCardTopRowHeight(int closeHeight,int titleHeight){return Math.max(closeHeight,titleHeight);}
     // The nested thumbnail retains the old viewport aspect ratio, with its own inner margin.
     static int tabCardHeight(int width,int horizontalPadding,int headerHeight,int maxPreview){
         int previewWidth=Math.max(1,width-horizontalPadding);
