@@ -7,7 +7,7 @@ Android-Browser zur Medienanalyse für öffentliche oder selbst betriebene Webse
 ## Bedienung
 1. HTTPS-Webadresse eingeben.
 2. Ein Video regulär im Browser starten.
-3. Unter **Medien** erscheinen HTML-Videoquellen, direkte Medienlinks, Stream-Manifeste und iframe-Kandidaten.
+3. Über das Filmsymbol rechts neben der Frontkamera **Medien** öffnen. Dort erscheinen HTML-Videoquellen, direkte Medienlinks, Stream-Manifeste und iframe-Kandidaten.
 4. **In neuem Tab öffnen** öffnet die erkannte HTTPS-Adresse regulär im Browser. Der integrierte Player öffnet heruntergeladene Videodateien.
 
 Der Browser nutzt Android WebView. Die Erkennung berücksichtigt URL-Endungen von Ressourcenanfragen sowie das DOM, einschließlich zugänglicher Same-Origin-Frames. Ein iframe ist lediglich ein Kandidat, nicht zwingend ein Player. Blob-Quellen sind nur im Browser nutzbar. Keine Anfragen mit Zugangsdaten oder Cookies werden an den separaten Player weitergegeben. DRM, Login-Walls und andere Zugriffskontrollen werden nicht umgangen. DASH-Manifeste werden erkannt, aber vom separaten Android-Player nicht unterstützt. Native Wiedergabe hängt von Format, Gerät und Server ab. Die Anwendung speichert keine Fundliste dauerhaft und sendet sie nicht an einen eigenen Server.
@@ -207,3 +207,14 @@ Sicherheitsabstand. Die schwebende untere Browserleiste bleibt unverändert.
 - Die Korrektur wirkt auf die Stereo-Projektion, nicht auf das Seitenverhältnis
   des Videos. Physische Bildschirmmaße bleiben eine Android-Metrik-Schätzung;
   das tatsächliche optische Ergebnis muss mit der Brille geprüft werden.
+
+### 1.7.3: Medien- und Downloadblase
+
+Das Filmsymbol an der Notch öffnet eine gemeinsame, oben verankerte Glasblase
+mit X und einem einzigen animierten Downloads/Medien-Umschalter. Die Webseite
+bleibt dahinter erhalten. Die untere Bereichsnavigation und ihre Wischgeste
+entfallen vollständig; Wischen in der URL-Kapsel wechselt nur noch Web-Tabs.
+Das Werkzeugmenü enthält eine einzige Blase mit Seitenschutz, Netzwerkfilter,
+Schutzcenter, VR und Lesezeichen. Beim Öffnen der Blasen werden die übrigen
+Glasflächen weich transparenter. Videos und lokale Dateien werden weiterhin
+im integrierten Player geöffnet, der eigene Schließen- und VR-Tasten hat.
