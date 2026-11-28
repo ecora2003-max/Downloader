@@ -30,6 +30,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.app.Dialog;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
@@ -525,17 +526,19 @@ public class MainActivity extends Activity {
     }
     private GlassDrawable chromeGlass, historyGlass, actionsGlass;
     private LinearLayout historyTile, addressTile, actionsTile;
-    private LinearLayout playerDock,notchBubble,mediaLibrary;
+    private LinearLayout playerDock,mediaLibrary;
+    private FrameLayout notchBubble;
+    private View notchSurface;
     private FrameLayout protectionPage;
     private Button notchDismiss,grantedButton;
     private ListView protectionList,grantedList;
     private ScrollView protectionHome;
-    private LinearLayout protectionBody,grantedOverlay;
+    private LinearLayout protectionBody,protectionSettings,grantedOverlay;
     private ProtectionFoldCard blockedCard,siteCard;
     private LinearLayout blockedHeader,blockedDetails,siteHeader,siteDetails;
     private Button blockedDisclosure,siteDisclosure,activateSiteButton;
     private FrameLayout blockedFooterAction,siteFooterAction;
-    private Api31ViewBlur blockedFocusBlur,siteFocusBlur;
+    private Api31ViewBlur blockedFocusBlur,siteFocusBlur,protectionSurfaceBlur,protectionSettingsBlur,protectionDismissBlur;
     private float blockedFocusDim,siteFocusDim;
     private boolean protectionFocusBlurUnavailable;
     private BaseAdapter siteAdapter;
@@ -2002,8 +2005,11 @@ public class MainActivity extends Activity {
         blockedDetails.setVisibility(blockedLogExpanded?View.VISIBLE:View.GONE);
         blockedDetails.setImportantForAccessibility(blockedLogExpanded?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         buildWebsiteProtectionCard(body);
+        // Group the settings as an independently faded layer, without changing their layout.
+        protectionSettings=vertical();
+        body.addView(protectionSettings,new LinearLayout.LayoutParams(-1,-2));
         View divider=new View(this);divider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMargins(0,dp(12),0,dp(6));body.addView(divider,line);
+        LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMargins(0,dp(12),0,dp(6));protectionSettings.addView(divider,line);
         protectionSwitch=protectionToggle("Seitenschutz");
         internalSwitch=protectionToggle("Interne Seitenwechsel blockieren");
         overlaySwitch=protectionToggle("Adblocker (Ausblenden)");
@@ -2015,7 +2021,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Schließen",null).show();
             return true;
         });
-        for(Switch sw:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})body.addView(sw,new LinearLayout.LayoutParams(-1,dp(45)));
+        for(Switch sw:new Switch[]{protectionSwitch,internalSwitch,overlaySwitch,networkSwitch})protectionSettings.addView(sw,new LinearLayout.LayoutParams(-1,dp(45)));
         networkSwitch.setOnCheckedChangeListener((v,enabled)->{
             if(bindingProtection)return;NETWORK.setEnabled(enabled);saveNetworkSettings();toast("Seite bei Bedarf neu laden");
         });
@@ -2254,24 +2260,44 @@ public class MainActivity extends Activity {
         finishProtectionAction(blockedFooterAction,blockedLogExpanded,animate);
         finishProtectionAction(siteFooterAction,siteLogExpanded,animate);
     }
+    private void refreshProtectionDismissOpacity(){
+        if(notchDismiss!=null)notchDismiss.setAlpha(BrowserChromePolicy.grantedBackdropAlpha(grantedProgress)
+            *BrowserChromePolicy.protectionInactiveAlpha(BrowserChromePolicy.protectionFocusProgress(blockedFocusDim,siteFocusDim)));
+    }
+    private void applyFocusBlur(View view,Api31ViewBlur blur,float progress,float density){
+        if(view!=null)blur.apply(view,view.isHardwareAccelerated()?BrowserChromePolicy.protectionBlurStep(progress):0,density);
+    }
     private void applyProtectionFocus(float dimA,float dimB){
         blockedFocusDim=dimA;siteFocusDim=dimB;
+        float focus=BrowserChromePolicy.protectionFocusProgress(dimA,dimB);
+        if(notchSurface!=null)notchSurface.setAlpha(BrowserChromePolicy.protectionSurfaceAlpha(focus));
+        if(protectionSettings!=null)protectionSettings.setAlpha(BrowserChromePolicy.protectionInactiveAlpha(focus));
+        refreshProtectionDismissOpacity();
         if(blockedCard==null||siteCard==null)return;
         blockedCard.setAlpha(BrowserChromePolicy.protectionInactiveAlpha(dimA));
         siteCard.setAlpha(BrowserChromePolicy.protectionInactiveAlpha(dimB));
+        // The active glass retains its approximate opacity despite the faded outer material.
+        ((GlassDrawable)blockedCard.getBackground()).updateTint(glassTint(BrowserChromePolicy.protectionFocusedMaterialAlpha(focus,dimA)));
+        ((GlassDrawable)siteCard.getBackground()).updateTint(glassTint(BrowserChromePolicy.protectionFocusedMaterialAlpha(focus,dimB)));
         if(Build.VERSION.SDK_INT<31||protectionFocusBlurUnavailable)return;
-        // Blur is very subtle and never changes clickability of the inactive card.
+        // The shell, inactive card, settings and close icon are independent layers.
+        // Do not blur their shared parent: that would also blur the focused card.
         try{
-            int stepA=blockedCard.isHardwareAccelerated()?BrowserChromePolicy.protectionBlurStep(dimA):0;
-            int stepB=siteCard.isHardwareAccelerated()?BrowserChromePolicy.protectionBlurStep(dimB):0;
             if(blockedFocusBlur==null)blockedFocusBlur=new Api31ViewBlur();
             if(siteFocusBlur==null)siteFocusBlur=new Api31ViewBlur();
+            if(protectionSurfaceBlur==null)protectionSurfaceBlur=new Api31ViewBlur();
+            if(protectionSettingsBlur==null)protectionSettingsBlur=new Api31ViewBlur();
+            if(protectionDismissBlur==null)protectionDismissBlur=new Api31ViewBlur();
             float density=getResources().getDisplayMetrics().density;
-            blockedFocusBlur.apply(blockedCard,stepA,density);
-            siteFocusBlur.apply(siteCard,stepB,density);
+            applyFocusBlur(blockedCard,blockedFocusBlur,dimA,density);
+            applyFocusBlur(siteCard,siteFocusBlur,dimB,density);
+            applyFocusBlur(notchSurface,protectionSurfaceBlur,focus,density);
+            applyFocusBlur(protectionSettings,protectionSettingsBlur,focus,density);
+            applyFocusBlur(notchDismiss,protectionDismissBlur,focus,density);
         }catch(RuntimeException|LinkageError failure){
             protectionFocusBlurUnavailable=true;
-            try{Api31ViewBlur.clear(blockedCard);Api31ViewBlur.clear(siteCard);}catch(RuntimeException|LinkageError ignored){}
+            for(View layer:new View[]{blockedCard,siteCard,notchSurface,protectionSettings,notchDismiss})
+                if(layer!=null)try{Api31ViewBlur.clear(layer);}catch(RuntimeException|LinkageError ignored){}
         }
     }
     private void cancelBlockedFold(){
@@ -2381,7 +2407,7 @@ public class MainActivity extends Activity {
     private void applyGrantedBackdrop(float progress){
         grantedProgress=progress;
         float opacity=BrowserChromePolicy.grantedBackdropAlpha(progress);
-        if(notchDismiss!=null)notchDismiss.setAlpha(opacity);
+        refreshProtectionDismissOpacity();
         if(protectionHome==null)return;
         protectionHome.setAlpha(opacity);
         if(Build.VERSION.SDK_INT<31||grantedBlurUnavailable)return;
@@ -2399,10 +2425,10 @@ public class MainActivity extends Activity {
         cancelBlockedFold();cancelProtectionActionFades();applyProtectionFocus(0f,0f);closeGrantedOverlay(false);
         protectionOpen=false;loggedTab=null;logAdapter=null;protectionSwitch=null;
         internalSwitch=null;overlaySwitch=null;networkSwitch=null;navigationLogTitle=null;
-        protectionList=null;protectionHome=null;protectionBody=null;
+        protectionList=null;protectionHome=null;protectionBody=null;protectionSettings=null;
         blockedCard=null;blockedHeader=null;blockedDetails=null;blockedDisclosure=null;
         siteCard=null;siteHeader=null;siteDetails=null;siteDisclosure=null;siteAdapter=null;activateSiteButton=null;
-        blockedFooterAction=null;siteFooterAction=null;blockedFocusBlur=null;siteFocusBlur=null;
+        blockedFooterAction=null;siteFooterAction=null;blockedFocusBlur=null;siteFocusBlur=null;protectionSurfaceBlur=null;protectionSettingsBlur=null;protectionDismissBlur=null;
         grantedButton=null;grantedOverlay=null;grantedScrim=null;grantedList=null;grantedAdapter=null;grantedOrigin=null;grantedBlur=null;
         if(blocklistDialog!=null)blocklistDialog.dismiss();
     }
@@ -2499,18 +2525,26 @@ public class MainActivity extends Activity {
         notchScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         notchScrim.setOnClickListener(v->closeNotchPopup());
         content.addView(notchScrim,new FrameLayout.LayoutParams(-1,-1));notchScrim.setVisibility(View.GONE);
-        notchBubble=vertical();notchBubble.setClickable(true);notchBubble.setElevation(dp(5));
-        notchBubble.setPadding(dp(12),dp(16),dp(12),dp(10));
-        notchGlass=glass(glassTint(BrowserChromePolicy.NOTCH_SURFACE_ALPHA),28,true,false);notchBubble.setBackground(notchGlass);
+        notchBubble=new FrameLayout(this);notchBubble.setClickable(true);notchBubble.setElevation(dp(5));
+        notchGlass=glass(glassTint(BrowserChromePolicy.NOTCH_SURFACE_ALPHA),28,true,false);
+        // Independent glass layer; the outer frame still moves as a single bubble.
+        notchSurface=new View(this);notchSurface.setBackground(notchGlass);
+        notchSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        notchBubble.addView(notchSurface,new FrameLayout.LayoutParams(-1,-1));
+        notchBubble.setOutlineProvider(new ViewOutlineProvider(){
+            @Override public void getOutline(View v,android.graphics.Outline outline){notchGlass.getOutline(outline);}
+        });
+        LinearLayout notchContent=vertical();notchContent.setPadding(dp(12),dp(16),dp(12),dp(10));
+        notchBubble.addView(notchContent,new FrameLayout.LayoutParams(-1,-1));
         content.addView(notchBubble,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.LEFT));
         LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         notchDismiss=iconButton("close","Ansicht schließen",20);
         notchDismiss.setBackground(glass(glassTint(90),19,true,false));notchDismiss.setOnClickListener(v->{if(grantedOpen)closeGrantedOverlay(true);else closeNotchPopup();});
         header.addView(notchDismiss,new LinearLayout.LayoutParams(dp(44),dp(36)));
-        notchBubble.addView(header,new LinearLayout.LayoutParams(-1,dp(38)));
+        notchContent.addView(header,new LinearLayout.LayoutParams(-1,dp(38)));
         FrameLayout popupPages=new FrameLayout(this);
-        notchBubble.addView(popupPages,new LinearLayout.LayoutParams(-1,0,1));
+        notchContent.addView(popupPages,new LinearLayout.LayoutParams(-1,0,1));
         mediaLibrary=vertical();popupPages.addView(mediaLibrary,new FrameLayout.LayoutParams(-1,-1));
         librarySelector=librarySegment();mediaLibrary.addView(librarySelector);
         libraryPages=new FrameLayout(this);
@@ -2530,6 +2564,7 @@ public class MainActivity extends Activity {
         margins(notchBubble,left,upper,right,bottom+dp(66));
         margins(notchScrim,0,upper,0,bottom+dp(62));
         notchGlass.setTopPointer(BrowserChromePolicy.notchPointer(island.leftMargin,island.width,side,left,width-left-right,notchLeft),dp(10));
+        notchBubble.invalidateOutline();
     }
     private boolean downloadsVisible(){return libraryOpen&&"downloads".equals(libraryMode);}
     private void openLibrary(String mode){
