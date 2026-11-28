@@ -409,3 +409,9 @@ gesetzt; die Schließen-Kapsel bleibt davon unabhängig.
 Die Überschrift liegt nur leicht unter dem unveränderten X oben rechts;
 der Abstand zum Kartenraster ist dafür größer. Titel und kleines X der
 Tab-Karte bleiben auf gleicher Höhe, die 80 % Deckkraft bleibt erhalten.
+
+### 1.9.9: Etwas mehr Abstand oberhalb der Tab-Vorschauen
+
+Das Kartenraster beginnt etwas tiefer, mit einem leicht größeren Abstand
+zwischen Seitentitel und innerer Vorschau. Überschrift, X und
+Vorschau-Seitenverhältnis bleiben unverändert.

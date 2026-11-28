@@ -1209,7 +1209,7 @@ public class MainActivity extends Activity {
             picture.setScaleType(ImageView.ScaleType.CENTER);
         }
         preview.addView(picture,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.topMargin=dp(5);
+        LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.topMargin=dp(BrowserChromePolicy.TAB_PREVIEW_GAP_DP);
         cardBody.addView(preview,previewParams);
         if(selected)cardBody.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),23));
         FrameLayout.LayoutParams closeParams=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT);
@@ -1229,7 +1229,7 @@ public class MainActivity extends Activity {
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
         int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
         int tileWidth=Math.max(dp(90),(rootWidth-safeLeft-safeRight-dp(28))/columns-dp(8));
-        int tileHeight=BrowserChromePolicy.tabCardHeight(tileWidth,dp(8)*2,dp(2)+dp(8)+BrowserChromePolicy.tabCardTopRowHeight(dp(44),tabTitleRowHeight())+dp(5),dp(280));
+        int tileHeight=BrowserChromePolicy.tabCardHeight(tileWidth,dp(8)*2,dp(2)+dp(8)+BrowserChromePolicy.tabCardTopRowHeight(dp(44),tabTitleRowHeight())+dp(BrowserChromePolicy.TAB_PREVIEW_GAP_DP),dp(280));
         for(int n=0;n<tabs.size();n+=columns){
             LinearLayout row=horizontal();row.setPadding(0,0,0,dp(10));
             for(int i=0;i<columns;i++){

@@ -12,18 +12,18 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.tabOverviewHeadingOffsetDp(890)==32);
         check(BrowserChromePolicy.tabOverviewHeadingOffsetDp(250)==12);
         check(BrowserChromePolicy.tabOverviewHeadingOffsetDp(1200)==36);
-        check(BrowserChromePolicy.tabOverviewGridGapDp(890)==28);
-        check(BrowserChromePolicy.tabOverviewGridGapDp(300)==18);
-        check(BrowserChromePolicy.tabOverviewGridGapDp(1200)==30);
+        check(BrowserChromePolicy.tabOverviewGridGapDp(890)==36);
+        check(BrowserChromePolicy.tabOverviewGridGapDp(300)==20);
+        check(BrowserChromePolicy.tabOverviewGridGapDp(1200)==38);
         int offset=BrowserChromePolicy.tabOverviewHeadingOffsetDp(890);
         int headerHeight=BrowserChromePolicy.tabOverviewHeaderHeight(48,offset,40);
         check(headerHeight==72);
         check(offset+20-24==28); // Heading center is only 28dp below the X.
-        check(headerHeight+BrowserChromePolicy.tabOverviewGridGapDp(890)==100);
+        check(headerHeight+BrowserChromePolicy.tabOverviewGridGapDp(890)==108);
         check(BrowserChromePolicy.tabOverviewHeaderHeight(48,12,40)==52);
         check(BrowserChromePolicy.tabCardTopRowHeight(44,24)==44);
         check(BrowserChromePolicy.tabCardTopRowHeight(44,56)==56);
-        check(BrowserChromePolicy.tabCardHeight(180,16,2+8+BrowserChromePolicy.tabCardTopRowHeight(44,24)+5,280)==275);
+        check(BrowserChromePolicy.tabCardHeight(180,16,2+8+BrowserChromePolicy.tabCardTopRowHeight(44,24)+BrowserChromePolicy.TAB_PREVIEW_GAP_DP,280)==278);
         check(BrowserChromePolicy.tabCardHeight(180,16,83,280)==299);
         check(BrowserChromePolicy.tabCardHeight(320,16,83,280)==363);
         check(BrowserChromePolicy.tabCardHeight(90,16,83,280)==181);
