@@ -123,3 +123,10 @@ Tests: `tools/BlocklistSnapshotCheck.java` prüft Validierung, Fehlerfälle, Int
 - Mehrschichtiger, weicher Eisblau-Hintergrund, hellere Glanzkanten und kleine flüchtige, stark herunterskalierte WebView-Ausschnitte hinter der Kapsel und dem Menü nach Ruhephasen. Keine dauerhaft laufende Capture-Schleife und keine neuen Berechtigungen; bei nicht darstellbarem Hintergrund bleibt der statische Glasverlauf.
 - Vollbildvideos verwenden die immersive Systemleistensteuerung; nach Ende wird das normale Layout wiederhergestellt. Tabkarten zeigen den oberen Ausschnitt der echten Seite, runde Glas-Plusaktion und subtil markierten aktiven Tab.
 - Schutz-, Navigations- und Downloadentscheidungen unverändert. Die Farb- und Logiktests ersetzen nicht die visuelle Abnahme auf einem realen Android-Gerät.
+
+## 1.4.3 – Transparent Neutral Glass
+- Hell/Dunkel folgt wieder dem Android-Systemdesign; ruhige neutrale Hintergründe statt Eisblau.
+- Dezente getönte Glasflächen mit schmalen Lichtkanten, reduzierten Reflexen und zurückhaltendem Schatten. Die browserseitige Tönung berücksichtigt den Seitenhintergrund und hält die Bedienung lesbar, auch wenn die Website einen anderen Helligkeitsmodus verwendet. Der vorhandene kleine flüchtige Backdrop-Abtastschritt wird schwächer eingemischt.
+- Tab-Kacheln bestehen nur aus der tatsächlichen Webseitenvorschau und dem schwebenden X in einem runden Glasknopf. Keine Titel-, Domain-, Icon- oder zusätzlichen Kartenflächen. Der aktive Tab erhält eine dünne Kontur; die kreisförmige Schaltfläche hat einen separaten 44-dp-Touchbereich.
+- Transparente Systemleisten, frei schwebende Browsernavigation, Vollbild sowie alle Sicherheits- und Downloadfunktionen bleiben erhalten.
+- Die Tab-Übersicht wird aus der Browserkapsel über ein Tab-Liniensymbol statt einer nummerierten Schaltfläche geöffnet; die Zahl bleibt für Screenreader verfügbar. URL und Icons liegen direkt in der schmalen Kapsel.

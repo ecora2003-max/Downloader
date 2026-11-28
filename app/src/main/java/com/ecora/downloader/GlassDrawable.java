@@ -40,16 +40,19 @@ final class GlassDrawable extends Drawable {
     private float corner(){return Math.max(0,Math.min(radius,Math.min(area.width(),area.height())/2f));}
     private void updateShaders(){
         if(area.width()<=0||area.height()<=0)return;
-        int top=LiquidPalette.mix(tint,Color.WHITE,dark?.12f:.65f);
-        int bottom=LiquidPalette.mix(tint,dark?0xff0c1625:0xffb4d5f3,.20f);
+        // Clear, lightly tinted material: no broad white fill, no luminous outline.
+        int top=LiquidPalette.mix(tint,Color.WHITE,dark?.045f:.08f);
+        int bottom=LiquidPalette.mix(tint,Color.BLACK,dark?.08f:.035f);
         int a=Color.alpha(tint);
         fill.setShader(new LinearGradient(area.left,area.top,area.right,area.bottom,
-                new int[]{LiquidPalette.withAlpha(top,a),tint,LiquidPalette.withAlpha(bottom,a),LiquidPalette.withAlpha(LiquidPalette.mix(tint,Color.WHITE,.42f),a)},
-                new float[]{0,.25f,.77f,1},Shader.TileMode.CLAMP));
-        rim.setShader(new LinearGradient(area.left,area.top,area.right,area.bottom,
-                new int[]{0xfffffffF,0x8ff8fdff,0x39f8fdff,selected?0xffffffff:0xccffffff,0x88f8fdff},
-                new float[]{0,.23f,.48f,.84f,1},Shader.TileMode.CLAMP));
-        rim.setStrokeWidth(Math.max(1f,density*(selected?1.5f:.8f)));
+                new int[]{LiquidPalette.withAlpha(top,a),tint,LiquidPalette.withAlpha(bottom,a)},
+                new float[]{0,.52f,1},Shader.TileMode.CLAMP));
+        int[] edges=dark?
+                new int[]{0x42ffffff,0x16ffffff,0x10ffffff,selected?0x45ffffff:0x29ffffff}:
+                new int[]{0x79ffffff,0x21000000,0x10000000,selected?0x49000000:0x2c000000};
+        rim.setShader(new LinearGradient(area.left,area.top,area.right,area.bottom,edges,
+                new float[]{0,.28f,.73f,1},Shader.TileMode.CLAMP));
+        rim.setStrokeWidth(Math.max(.75f,density*(selected?.8f:.65f)));
         if(advanced&&Build.VERSION.SDK_INT>=33&&!shaderFailed){
             try{
                 if(analytic==null)analytic=Api33.create();
@@ -61,13 +64,13 @@ final class GlassDrawable extends Drawable {
         if(area.width()<=0||area.height()<=0)return;
         Shader fallback=fill.getShader();
         if(analytic!=null&&canvas.isHardwareAccelerated())fill.setShader(analytic);
-        if(backdrop!=null&&frosted.getShader()!=null){frosted.setAlpha(alpha);canvas.drawRoundRect(area,corner(),corner(),frosted);}
+        if(backdrop!=null&&frosted.getShader()!=null){frosted.setAlpha(Math.round(alpha*.56f));canvas.drawRoundRect(area,corner(),corner(),frosted);}
         fill.setAlpha(alpha);rim.setAlpha(alpha);
         canvas.drawRoundRect(area,corner(),corner(),fill);
         fill.setShader(fallback);
         if(edge.width()>0&&edge.height()>0)canvas.drawRoundRect(edge,Math.max(0,corner()-density*.55f),Math.max(0,corner()-density*.55f),rim);
     }
-    @Override public void getOutline(Outline outline){if(!getBounds().isEmpty()){outline.setRoundRect(getBounds(),corner());outline.setAlpha(.65f);}}
+    @Override public void getOutline(Outline outline){if(!getBounds().isEmpty()){outline.setRoundRect(getBounds(),corner());outline.setAlpha(.28f);}}
     @Override public void setAlpha(int a){alpha=a;invalidateSelf();}
     @Override public void setColorFilter(ColorFilter filter){fill.setColorFilter(filter);rim.setColorFilter(filter);invalidateSelf();}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
@@ -79,10 +82,10 @@ final class GlassDrawable extends Drawable {
             "float2 p=(xy-origin); float2 uv=p/extent;"+
             "float2 q=abs(p-extent*.5)-(extent*.5-radius);"+
             "float sd=length(max(q,float2(0)))+min(max(q.x,q.y),0.0)-radius;"+
-            "float edgeGlow=exp(-abs(sd)/max(1.0,radius*.24));"+
+            "float edgeGlow=exp(-abs(sd)/max(1.0,radius*.07));"+
             "float band=(uv.x+uv.y*.68-.43)*3.8; float diagonal=exp(-band*band);"+
             "float upper=pow(max(0.0,1.0-uv.y),3.0);"+
-            "float lower=pow(max(0.0,uv.y),6.0); float sheen=min(.76,(upper*.34+lower*.20+edgeGlow*.34+diagonal*.20)*(1.0-dark*.45));"+
+            "float sheen=min(.095,(upper*.045+edgeGlow*.04+diagonal*.012)*(1.0-dark*.3));"+
             "half3 rgb=mix(base.rgb,half3(1.0),half(sheen));"+
             "return half4(rgb*base.a,base.a);}";
         static Shader create(){return new RuntimeShader(PROGRAM);}

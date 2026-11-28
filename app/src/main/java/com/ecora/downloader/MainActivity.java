@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
     private int pageBackground(){return activeTab!=null&&activeTab.pageBackground!=0?activeTab.pageBackground:(pageDark?0xff202124:Color.WHITE);}
     private void updateSystemBars(){
         boolean full=immersive();
-        boolean light=!full&&(!browsing()||overviewVisible()||LiquidPalette.isLight(pageBackground()));
+        boolean light=!full&&(browsing()&&!overviewVisible()?LiquidPalette.isLight(pageBackground()):!dark);
         if(Build.VERSION.SDK_INT>=30){
             android.view.WindowInsetsController c=getWindow().getInsetsController();
             if(c!=null){
@@ -165,16 +165,16 @@ public class MainActivity extends Activity {
     private void initPalette(){
         pageDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
             ==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        // The approved ice-glass design is deliberately light, independent of page appearance.
-        dark=false;
-        BG=0xffc4dbf3;
-        CARD=0xffe6f1ff;
-        TEXT=0xff10263c;
-        MUTED=0xff4d637d;
-        BORDER=0xffafc9e1;
-        ACCENT=0xff1966c9;
-        ON_ACCENT=Color.WHITE;
-        WARN_TEXT=0xff744100;
+        // Native system appearance, with restrained neutral glass instead of an ice-blue theme.
+        dark=pageDark;
+        BG=dark?0xff141416:0xfff4f4f6;
+        CARD=dark?0xff242427:0xffe9e9ec;
+        TEXT=dark?0xfff5f5f7:0xff19191c;
+        MUTED=dark?0xffb6b6bc:0xff626268;
+        BORDER=dark?0xff414146:0xffc9c9ce;
+        ACCENT=dark?0xff91bfff:0xff175cac;
+        ON_ACCENT=dark?0xff142033:Color.WHITE;
+        WARN_TEXT=dark?0xffffce94:0xff744100;
     }
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final int MAX_TABS = 12, MAX_PROBES = 3;
@@ -331,8 +331,8 @@ public class MainActivity extends Activity {
 
         SwipeToolbar bar=new SwipeToolbar();
         bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(3),dp(2),dp(3),dp(2));
-        chromeGlass=glass(glassTint(190),28,true,false);
-        bar.setBackground(chromeGlass);bar.setElevation(dp(9));
+        chromeGlass=glass(LiquidPalette.materialTint(CARD,CARD,BG,dark,false),28,true,false);
+        bar.setBackground(chromeGlass);bar.setElevation(dp(4));
         back=iconButton("back","Zurück",23);forward=iconButton("forward","Vorwärts",23);
         back.setOnClickListener(v->stepHistory(-1));forward.setOnClickListener(v->stepHistory(1));
         bar.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
@@ -342,9 +342,9 @@ public class MainActivity extends Activity {
         address.setHint("https://…");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
         address.setPadding(dp(12),0,dp(12),0);
-        address.setBackground(glass(glassTint(155),21,false,false));
+        address.setBackground(shape(Color.TRANSPARENT,0,21));
         address.setContentDescription("HTTPS-Adresse");
-        address.setOnFocusChangeListener((v,focused)->{if(focused){collapseChrome(false);if(toolsExpanded)setToolsExpanded(false);}});
+        address.setOnFocusChangeListener((v,focused)->{address.setBackground(shape(focused?LiquidPalette.withAlpha(TEXT,dark?18:14):Color.TRANSPARENT,0,21));if(focused){collapseChrome(false);if(toolsExpanded)setToolsExpanded(false);}});
         LinearLayout.LayoutParams addrParams=new LinearLayout.LayoutParams(0,dp(40),1);
         addrParams.setMargins(dp(2),0,dp(2),0);bar.addView(address,addrParams);
         address.setOnEditorActionListener((t,a,e)->{
@@ -352,8 +352,7 @@ public class MainActivity extends Activity {
                 (e!=null&&e.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER&&e.getAction()==android.view.KeyEvent.ACTION_DOWN)){navigate();return true;}
             return false;
         });
-        tabCountButton=button("1",false);tabCountButton.setTextSize(14);tabCountButton.setPadding(0,0,0,0);
-        tabCountButton.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(100),9,false,false),dp(7),dp(8),dp(7),dp(8)));
+        tabCountButton=iconButton("tabs","Tab-Übersicht",23);
         tabCountButton.setOnClickListener(v->showTabOverview());bar.addView(tabCountButton,new LinearLayout.LayoutParams(dp(44),dp(48)));
         secondaryNav=horizontal();secondaryNav.setGravity(Gravity.CENTER);
         for(String destination:new String[]{"browser","media","downloads","player"}){
@@ -371,7 +370,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams chrome=new FrameLayout.LayoutParams(-1,dp(54),Gravity.BOTTOM);
         appRoot.addView(bar,chrome);
         collapsedChrome=iconButton("up","Browserleiste einblenden",20);
-        collapsedChrome.setBackground(glass(glassTint(200),22,true,false));collapsedChrome.setElevation(dp(7));
+        collapsedChrome.setBackground(glass(glassTint(192),22,true,false));collapsedChrome.setElevation(dp(3));
         collapsedChrome.setOnClickListener(v->collapseChrome(false));
         appRoot.addView(collapsedChrome,new FrameLayout.LayoutParams(dp(54),dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
         collapsedChrome.setVisibility(View.GONE);
@@ -409,13 +408,13 @@ public class MainActivity extends Activity {
     private void setToolDestination(Button b,String icon,boolean active){
         b.setTextColor(active?ACCENT:TEXT);
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),
-            active?glass(glassTint(180),14,false,true):null,shape(Color.WHITE,0,14)));
+            active?glass(glassTint(130),14,false,true):null,shape(Color.WHITE,0,14)));
         setIcon(b,icon,active?ACCENT:TEXT,20,false);b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
         b.setCompoundDrawablePadding(dp(12));
     }
     private void buildFloatingTools(){
         // The browser's two small status shortcuts do not reserve any document height.
-        floatingStatus=new FrameLayout(this);floatingStatus.setClipChildren(false);floatingStatus.setClipToPadding(false);floatingStatus.setElevation(dp(4));
+        floatingStatus=new FrameLayout(this);floatingStatus.setClipChildren(false);floatingStatus.setClipToPadding(false);floatingStatus.setElevation(dp(2));
         FrameLayout.LayoutParams status=new FrameLayout.LayoutParams(-1,dp(36),Gravity.TOP);status.setMargins(dp(8),dp(6),dp(8),0);
         content.addView(floatingStatus,status);
         blockedLabel=button("0",false);blockedLabel.setTextSize(11);blockedLabel.setPadding(dp(4),0,dp(4),0);blockedLabel.setBackground(glass(glassTint(170),18,true,false));
@@ -425,18 +424,18 @@ public class MainActivity extends Activity {
         setIcon(mediaCounter,"film",TEXT,15,false);mediaCounter.setOnClickListener(v->{scan();show("media");});
         floatingStatus.addView(mediaCounter,new FrameLayout.LayoutParams(dp(48),dp(34),Gravity.RIGHT|Gravity.CENTER_VERTICAL));
 
-        floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(12));
+        floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(6));
         FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(276),-2,Gravity.BOTTOM|Gravity.RIGHT);
         fp.setMargins(dp(8),dp(8),dp(12),dp(5));content.addView(floatingTools,fp);
         toolsPanel=vertical();toolsPanel.setPadding(dp(9),dp(7),dp(9),dp(7));
-        menuGlass=glass(glassTint(205),28,true,false);toolsPanel.setBackground(menuGlass);
+        menuGlass=glass(LiquidPalette.materialTint(CARD,CARD,BG,dark,true),28,true,false);toolsPanel.setBackground(menuGlass);
         browserTab=button("Browser",false);mediaTab=button("Medien",false);playerTab=button("Player",false);downloadsTab=button("Downloads",false);
         Button[] buttons={browserTab,mediaTab,downloadsTab,playerTab};
         String[] icons={"globe","film","download","play"};
         for(int i=0;i<buttons.length;i++){
             Button b=buttons[i];b.setTextSize(14);b.setPadding(dp(10),0,dp(10),0);
             setToolDestination(b,icons[i],i==0);toolsPanel.addView(b,new LinearLayout.LayoutParams(-1,dp(42)));
-            if(i<buttons.length-1){View hairline=new View(this);hairline.setBackgroundColor(0x42ffffff);toolsPanel.addView(hairline,new LinearLayout.LayoutParams(-1,dp(1)));}
+            if(i<buttons.length-1){View hairline=new View(this);hairline.setBackgroundColor(LiquidPalette.withAlpha(TEXT,20));toolsPanel.addView(hairline,new LinearLayout.LayoutParams(-1,dp(1)));}
         }
         browserTab.setOnClickListener(v->show("browser"));
         mediaTab.setOnClickListener(v->{scan();show("media");});
@@ -496,8 +495,14 @@ public class MainActivity extends Activity {
     }
     private void refreshChromeTint(){
         if(chromeGlass==null)return;
-        int hint=activeTab==null||activeTab.themeHint==0?CARD:activeTab.themeHint;
-        chromeGlass.updateTint(LiquidPalette.withAlpha(LiquidPalette.chromeTint(CARD,hint),190));
+        int hint=!browsing()||activeTab==null||activeTab.themeHint==0?CARD:activeTab.themeHint;
+        int behind=browsing()?pageBackground():BG;
+        int tint=LiquidPalette.materialTint(CARD,hint,behind,dark,false);
+        chromeGlass.updateTint(tint);
+        if(menuGlass!=null)menuGlass.updateTint(LiquidPalette.materialTint(CARD,hint,behind,dark,true));
+        for(Button b:new Button[]{blockedLabel,mediaCounter,collapsedChrome}){
+            if(b!=null&&b.getBackground() instanceof GlassDrawable)((GlassDrawable)b.getBackground()).updateTint(tint);
+        }
         if(browserPanel!=null)browserPanel.setBackgroundColor(pageBackground());
         updateSystemBars();
     }
@@ -522,7 +527,7 @@ public class MainActivity extends Activity {
         try{
             // Only the small rectangle behind the actual control is sampled after settling.
             // A software WebView may not supply a usable frame: the gradient is always the fallback.
-            float scale=Math.min(1f,Math.min(60f/w,46f/h));
+            float scale=Math.min(1f,Math.min(108f/w,72f/h));
             android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(Math.max(2,Math.round(w*scale)),Math.max(2,Math.round(h*scale)),android.graphics.Bitmap.Config.ARGB_8888);
             sample.eraseColor(pageBackground());android.graphics.Canvas canvas=new android.graphics.Canvas(sample);
             canvas.scale(scale,scale);canvas.translate(from[0]-to[0],from[1]-to[1]);web.draw(canvas);
@@ -556,14 +561,14 @@ public class MainActivity extends Activity {
         tabOverview=vertical();tabOverview.setBackground(panelBackground());tabOverview.setElevation(dp(20));tabOverview.setClickable(true);tabOverview.setPadding(dp(14),dp(10),dp(14),dp(10));
         LinearLayout header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView headerIcon=new ImageView(this);headerIcon.setImageDrawable(new UiIcon("tabs",TEXT,dp(21)));headerIcon.setScaleType(ImageView.ScaleType.CENTER);
-        headerIcon.setBackground(glass(glassTint(186),20,true,false));
+        headerIcon.setBackground(glass(glassTint(110),20,true,false));
         LinearLayout.LayoutParams headerIconParams=new LinearLayout.LayoutParams(dp(40),dp(40));headerIconParams.rightMargin=dp(10);header.addView(headerIcon,headerIconParams);
         TextView heading=text("Tabs",23,TEXT,false);header.addView(heading,new LinearLayout.LayoutParams(-2,-2));
-        tabOverviewCount=text("",13,TEXT,true);tabOverviewCount.setGravity(Gravity.CENTER);tabOverviewCount.setBackground(glass(glassTint(200),16,false,false));
+        tabOverviewCount=text("",13,MUTED,false);tabOverviewCount.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams countParams=new LinearLayout.LayoutParams(dp(36),dp(30));countParams.leftMargin=dp(9);header.addView(tabOverviewCount,countParams);
         header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        Button add=iconButton("plus","Neuer Tab",30);add.setBackground(glass(glassTint(228),30,true,true));add.setElevation(dp(7));add.setOnClickListener(v->{if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}hideTabOverview();openTab(null);address.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});
-        Button close=iconButton("close","Tab-Übersicht schließen",23);close.setBackground(glass(glassTint(174),23,true,false));close.setOnClickListener(v->hideTabOverview());
+        Button add=iconButton("plus","Neuer Tab",30);add.setBackground(glass(glassTint(155),32,true,false));add.setElevation(dp(2));add.setOnClickListener(v->{if(tabs.size()>=MAX_TABS){toast("Maximal "+MAX_TABS+" Tabs.");return;}hideTabOverview();openTab(null);address.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);});
+        Button close=iconButton("close","Tab-Übersicht schließen",23);close.setBackground(new android.graphics.drawable.InsetDrawable(glass(glassTint(120),20,true,false),dp(3),dp(4),dp(3),dp(4)));close.setOnClickListener(v->hideTabOverview());
         header.addView(close,new LinearLayout.LayoutParams(dp(46),dp(48)));
         tabOverview.addView(header);
         View tabSpacing=new View(this);tabOverview.addView(tabSpacing,new LinearLayout.LayoutParams(-1,dp(22)));
@@ -588,7 +593,7 @@ public class MainActivity extends Activity {
         try{
             float scale=Math.min(1f,260f/w);
             // Capture the top of the viewport rather than cropping out its main heading.
-            int previewHeight=Math.min(h,Math.round(w*1.02f));
+            int previewHeight=Math.min(h,Math.round(w*1.32f));
             android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(previewHeight*scale)),android.graphics.Bitmap.Config.ARGB_8888);
             android.graphics.Canvas canvas=new android.graphics.Canvas(bitmap);canvas.scale(scale,scale);tab.view.draw(canvas);tab.preview=bitmap;
         }catch(RuntimeException|OutOfMemoryError ignored){}
@@ -599,37 +604,41 @@ public class MainActivity extends Activity {
     }
     private View tabCard(BrowserTab tab){
         boolean selected=tab==activeTab;
-        LinearLayout card=vertical();card.setPadding(dp(9),dp(6),dp(9),dp(9));card.setBackground(glass(glassTint(selected?239:184),20,true,selected));card.setElevation(dp(selected?6:2));
-        LinearLayout titleRow=horizontal();titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView siteGlyph=new ImageView(this);siteGlyph.setImageDrawable(new UiIcon("globe",ACCENT,dp(16)));siteGlyph.setScaleType(ImageView.ScaleType.CENTER);
-        siteGlyph.setBackground(glass(glassTint(240),14,false,false));
-        LinearLayout.LayoutParams glyphParams=new LinearLayout.LayoutParams(dp(27),dp(27));glyphParams.rightMargin=dp(5);titleRow.addView(siteGlyph,glyphParams);
-        TextView title=text(tabTitle(tab),13,TEXT,false);title.setSingleLine();title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        Button close=iconButton("close","Tab schließen: "+tabTitle(tab),16);close.setOnClickListener(v->closeTab(tab));
-        titleRow.addView(close,new LinearLayout.LayoutParams(dp(36),dp(38)));card.addView(titleRow);
-        String host=Uri.parse(tab.page).getHost();TextView site=text(host==null?"":host,11,MUTED,false);
-        site.setSingleLine();site.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        picture.setBackground(shape(0xffdce9f7,0,12));picture.setClipToOutline(true);
+        FrameLayout card=new FrameLayout(this);
+        card.setBackground(shape(tab.pageBackground!=0?tab.pageBackground:(pageDark?0xff202124:Color.WHITE),0,18));
+        card.setClipToOutline(true);card.setElevation(dp(selected?2:1));
+        ImageView picture=new ImageView(this);
+        picture.setScaleType(tab.preview!=null&&tab.preview.getHeight()<tab.preview.getWidth()*.8f?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
         if(tab.preview!=null)picture.setImageBitmap(tab.preview);
-        else {picture.setImageDrawable(new UiIcon("globe",MUTED,dp(35)));picture.setScaleType(ImageView.ScaleType.CENTER);}
-        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(145));pp.topMargin=dp(8);card.addView(picture,pp);
-        site.setPadding(dp(2),dp(7),dp(2),0);card.addView(site);
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(picture,new FrameLayout.LayoutParams(-1,-1));
+        // Just the webpage preview and a circular, independently tappable close control.
+        // 44 dp touch target, 32 dp glass circle, white icon for either light or dark webpages.
+        Button close=iconButton("close","Tab schließen: "+tabTitle(tab),17);
+        setIcon(close,"close",Color.WHITE,17,false);
+        GlassDrawable closeCircle=new GlassDrawable(0xb8242427,dp(16),getResources().getDisplayMetrics().density,true,true,false);
+        close.setBackground(new android.graphics.drawable.InsetDrawable(closeCircle,dp(6)));
+        close.setOnClickListener(v->closeTab(tab));
+        FrameLayout.LayoutParams closeParams=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT);
+        closeParams.setMargins(0,dp(3),dp(3),0);card.addView(close,closeParams);
+        if(selected)card.setForeground(shape(Color.TRANSPARENT,LiquidPalette.withAlpha(ACCENT,150),18));
         card.setContentDescription(tabTitle(tab)+(selected?", aktiver Tab":""));card.setOnClickListener(v->{hideTabOverview();selectTab(tab);});
         return card;
     }
     private void refreshTabs(){
         if(closed||tabCountButton==null)return;
-        tabCountButton.setText(String.valueOf(tabs.size()));tabCountButton.setContentDescription(tabs.size()+" offene Tabs, Tab-Übersicht");
+        tabCountButton.setContentDescription(tabs.size()+" offene Tabs, Tab-Übersicht");
         if(!overviewVisible())return;
         tabOverviewCount.setText(String.valueOf(tabs.size()));tabOverviewCount.setContentDescription(tabs.size()+" offene Tabs");
         tabGrid.removeAllViews();
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
+        int rootWidth=appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels;
+        int tileWidth=Math.max(dp(90),(rootWidth-safeLeft-safeRight-dp(28))/columns-dp(8));
+        int tileHeight=Math.min(dp(280),Math.round(tileWidth*1.32f));
         for(int n=0;n<tabs.size();n+=columns){
             LinearLayout row=horizontal();row.setPadding(0,0,0,dp(10));
             for(int i=0;i<columns;i++){
-                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(4),0,dp(4),0);
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,tileHeight,1);p.setMargins(dp(4),0,dp(4),0);
                 row.addView(n+i<tabs.size()?tabCard(tabs.get(n+i)):new View(this),p);
             }
             tabGrid.addView(row);
@@ -919,7 +928,7 @@ public class MainActivity extends Activity {
         webContextDialog=menu;menu.show();
     }
     private WebView createWeb(final BrowserTab tab) {
-        // Do not couple site color-scheme to the fixed light browser chrome.
+        // Keep the WebView color-scheme consistent with system appearance.
         android.content.Context pageContext=new android.view.ContextThemeWrapper(this,pageDark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         WebView view=new WebView(pageContext);view.setBackgroundColor(pageDark?0xff202124:Color.WHITE);
         view.setOnScrollChangeListener((v,x,y,oldX,oldY)->onPageScroll(tab,y,oldY));
@@ -1574,7 +1583,7 @@ public class MainActivity extends Activity {
             return active!=0?active:Boolean.compare(b.kind.candidate(),a.kind.candidate());
         });
         for(Item i:ordered){
-            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(glass(glassTint(203),18,true,false));
+            LinearLayout card=vertical();card.setPadding(dp(13),dp(12),dp(13),dp(12));card.setBackground(glass(glassTint(135),18,true,false));
             LinearLayout meta=horizontal();meta.setGravity(Gravity.CENTER_VERTICAL);
             TextView type=text(mediaFormat(i),12,TEXT,true);type.setBackground(shape(LiquidPalette.mix(CARD,BORDER,.32f),0,10));type.setPadding(dp(9),dp(5),dp(9),dp(5));meta.addView(type);
             meta.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
@@ -1780,7 +1789,7 @@ public class MainActivity extends Activity {
                 if(position==0||downloadGroup(downloadRows.get(position-1))!=downloadGroup(row)){
                     TextView group=text(row.active()?"Laufend":row.complete()?"Abgeschlossen":"Weitere",16,TEXT,true);group.setPadding(dp(2),dp(13),0,dp(9));outer.addView(group);
                 }
-                LinearLayout card=vertical();card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(glass(glassTint(203),18,true,false));outer.addView(card);
+                LinearLayout card=vertical();card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(glass(glassTint(135),18,true,false));outer.addView(card);
                 LinearLayout line=horizontal();line.setGravity(Gravity.CENTER_VERTICAL);
                 ImageView file=new ImageView(MainActivity.this);file.setImageDrawable(new UiIcon(row.mime!=null&&row.mime.startsWith("video/")?"film":"file",MUTED,dp(25)));file.setScaleType(ImageView.ScaleType.CENTER);
                 file.setBackground(shape(LiquidPalette.mix(CARD,BORDER,.25f),0,10));file.setClipToOutline(true);
@@ -1956,7 +1965,7 @@ public class MainActivity extends Activity {
         playerPanel.setVisibility("player".equals(tab)?View.VISIBLE:View.GONE);
         downloadsPanel.setVisibility("downloads".equals(tab)?View.VISIBLE:View.GONE);
         setToolDestination(browserTab,"globe","browser".equals(tab));setToolDestination(mediaTab,"film","media".equals(tab));setToolDestination(playerTab,"play","player".equals(tab));setToolDestination(downloadsTab,"download","downloads".equals(tab));
-        floatingStatus.bringToFront();floatingTools.bringToFront();applyEdgeLayout();updateSystemBars();
+        floatingStatus.bringToFront();floatingTools.bringToFront();applyEdgeLayout();refreshChromeTint();
         handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);
         if("downloads".equals(tab)&&!paused)downloadPoll.run();
         if("player".equals(tab)&&!paused)playerPoll.run();
@@ -1977,7 +1986,7 @@ public class MainActivity extends Activity {
     private GlassDrawable glass(int tint,int radius,boolean advanced,boolean selected){
         return new GlassDrawable(tint,dp(radius),getResources().getDisplayMetrics().density,dark,advanced,selected);
     }
-    private android.graphics.drawable.Drawable panelBackground(){return new LiquidBackdrop();}
+    private android.graphics.drawable.Drawable panelBackground(){return new LiquidBackdrop(dark);}
     private LinearLayout librarySegment(boolean downloads){
         LinearLayout row=horizontal();row.setPadding(dp(4),dp(4),dp(4),dp(4));
         row.setBackground(glass(glassTint(156),24,true,false));
@@ -1985,7 +1994,7 @@ public class MainActivity extends Activity {
             boolean chosen=downloads=="downloads".equals(mode);
             Button b=button("downloads".equals(mode)?"Downloads":"Medien",false);
             b.setTextColor(chosen?ACCENT:TEXT);
-            b.setBackground(chosen?glass(glassTint(245),20,true,true):shape(Color.TRANSPARENT,0,20));
+            b.setBackground(chosen?glass(glassTint(195),20,true,true):shape(Color.TRANSPARENT,0,20));
             setIcon(b,"downloads".equals(mode)?"download":"film",chosen?ACCENT:TEXT,18,false);
             b.setOnClickListener(v->{if("media".equals(mode))scan();show(mode);});
             row.addView(b,new LinearLayout.LayoutParams(0,dp(40),1));
@@ -2004,7 +2013,7 @@ public class MainActivity extends Activity {
     private void styleButton(Button b,boolean active){
         b.setTextColor(active?ACCENT:TEXT);
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(LiquidPalette.withAlpha(ACCENT,36)),
-            active?glass(glassTint(249),17,true,true):glass(glassTint(207),16,false,false),shape(Color.WHITE,0,15)));
+            active?glass(glassTint(185),17,true,true):glass(glassTint(140),16,false,false),shape(Color.WHITE,0,15)));
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
     @Override protected void onPause(){paused=true;clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null&&video.isPlaying())video.pause();super.onPause();}

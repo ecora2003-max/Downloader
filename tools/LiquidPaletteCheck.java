@@ -21,6 +21,15 @@ final class LiquidPaletteCheck {
         check(LiquidPalette.isLight(0xffc4dbf3),"ice glass: dark system icons");
         check(!LiquidPalette.isLight(0xff000000),"black system background");
         check(LiquidPalette.isLight(0xffffffff),"white system background");
+        int night=0xff242427,day=0xffe9e9ec;
+        check((LiquidPalette.materialTint(night,night,0xff202124,true,false)>>>24)==200,"translucent on dark page");
+        check((LiquidPalette.materialTint(night,night,0xffffffff,true,false)>>>24)==224,"dark controls legible on light page");
+        check((LiquidPalette.materialTint(day,day,0xffffffff,false,false)>>>24)==188,"translucent on light page");
+        check((LiquidPalette.materialTint(day,day,0xff000000,false,false)>>>24)==224,"light controls legible on dark page");
+        check((LiquidPalette.materialTint(night,night,0xff202124,true,true)>>>24)==220,"menu strengthens tint");
+        check((LiquidPalette.materialTint(day,day,0xff000000,false,true)>>>24)==232,"opposite page menu tint");
+        check(!LiquidPalette.isLight(LiquidPalette.materialTint(night,0xffffffff,0xffffffff,true,false)),"website cannot override theme");
+        check(LiquidPalette.isLight(LiquidPalette.materialTint(day,0xff000000,0xff000000,false,false)),"dark hint cannot override day theme");
         System.out.println("LiquidPalette: "+count+" checks passed");
     }
 }

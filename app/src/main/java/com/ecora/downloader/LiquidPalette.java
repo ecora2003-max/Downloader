@@ -30,6 +30,13 @@ final class LiquidPalette {
         // Limit the site's influence; opaque neutral base preserves readable controls.
         return mix(base,source|0xff000000,0.14f);
     }
+    // Stronger tint over opposite-brightness pages keeps controls legible. A matching page
+    // gets more visible underlying color. Hints never override light/dark or safety colors.
+    static int materialTint(int base,int hint,int background,boolean dark,boolean menu) {
+        boolean opposite=isLight(background)==dark;
+        int a=menu?(opposite?232:220):(opposite?224:(dark?200:188));
+        return withAlpha(chromeTint(base,hint),a);
+    }
     private static double linear(int channel){double c=channel/255.0;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
     static boolean isLight(int rgb){
         double luminance=.2126*linear((rgb>>>16)&255)+.7152*linear((rgb>>>8)&255)+.0722*linear(rgb&255);
