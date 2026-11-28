@@ -110,6 +110,16 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.protectionCardHeight(700,247,56,false)==56);
         check(BrowserChromePolicy.protectionCardHeight(260,247,56,true)==56);
         check(BrowserChromePolicy.protectionCardHeight(420,247,56,true)==173);
+        int[] cards=BrowserChromePolicy.protectionCardHeights(700,260,56,56,164,84,true,false);
+        check(cards[0]==384&&cards[1]==56&&cards[2]==700);
+        cards=BrowserChromePolicy.protectionCardHeights(700,260,56,56,164,84,false,true);
+        check(cards[0]==56&&cards[1]==384&&cards[2]==700);
+        cards=BrowserChromePolicy.protectionCardHeights(700,260,56,56,164,84,true,true);
+        check(cards[0]==260&&cards[1]==180&&cards[2]==700);
+        cards=BrowserChromePolicy.protectionCardHeights(340,260,56,56,164,84,true,true);
+        check(cards[0]==220&&cards[1]==140&&cards[2]==620);
+        cards=BrowserChromePolicy.protectionCardHeights(340,260,56,56,164,84,false,false);
+        check(cards[0]==56&&cards[1]==56&&cards[2]==372);
         check(BrowserChromePolicy.foldHeight(453,56,0f)==453);
         check(BrowserChromePolicy.foldHeight(453,56,1f)==56);
         check(BrowserChromePolicy.foldHeight(56,453,.5f)==255);
