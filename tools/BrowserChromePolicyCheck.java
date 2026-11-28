@@ -76,7 +76,15 @@ final class BrowserChromePolicyCheck {
         check(BrowserChromePolicy.dimChromeAlpha(0)==255);
         check(BrowserChromePolicy.dimChromeAlpha(1)==148);
         check(BrowserChromePolicy.dimChromeAlpha(.5f)>148&&BrowserChromePolicy.dimChromeAlpha(.5f)<255);
-        check(BrowserChromePolicy.dimShortcutAlpha(0)==1f&&BrowserChromePolicy.dimShortcutAlpha(1)==.62f);
+        check(BrowserChromePolicy.inactiveControlAlpha(0)==1f);
+        check(Math.abs(BrowserChromePolicy.inactiveControlAlpha(1)-.48f)<.001f);
+        check(BrowserChromePolicy.inactiveControlAlpha(-1)==1f);
+        check(BrowserChromePolicy.inactiveControlAlpha(2)==BrowserChromePolicy.inactiveControlAlpha(1));
+        float last=1;
+        for(int i=0;i<=20;i++){
+            float a=BrowserChromePolicy.inactiveControlAlpha(i/20f);
+            check(a<=last&&a>=.47f);last=a;
+        }
         check(BrowserChromePolicy.allowWebTabSwipe(true,false,false,2,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(true,false,false,1,true));
         check(!BrowserChromePolicy.allowWebTabSwipe(false,false,false,2,true));
