@@ -68,6 +68,21 @@ final class BrowserChromePolicyCheck {
         check(narrow.counterLeft>=0&&narrow.counterLeft+2*narrow.side+narrow.gap<=280);
         BrowserChromePolicy.StatusLayout side=BrowserChromePolicy.statusLayout(412,0,0,32,10,36,20,46,38,81,1);
         check(side.statusCenter>32);check(side.band>side.statusCenter);
+        // Popup top tip aligns with the actual right counter at any width.
+        check(BrowserChromePolicy.libraryPointer(140,132,46,8,396)==241);
+        check(BrowserChromePolicy.libraryPointer(280,264,92,16,792)==482);
+        check(BrowserChromePolicy.libraryTop(31,0,44,2)==46);
+        check(BrowserChromePolicy.libraryTop(65,0,44,2)==67);
+        check(BrowserChromePolicy.dimChromeAlpha(0)==255);
+        check(BrowserChromePolicy.dimChromeAlpha(1)==148);
+        check(BrowserChromePolicy.dimChromeAlpha(.5f)>148&&BrowserChromePolicy.dimChromeAlpha(.5f)<255);
+        check(BrowserChromePolicy.dimShortcutAlpha(0)==1f&&BrowserChromePolicy.dimShortcutAlpha(1)==.62f);
+        check(BrowserChromePolicy.allowWebTabSwipe(true,false,false,2,true));
+        check(!BrowserChromePolicy.allowWebTabSwipe(true,false,false,1,true));
+        check(!BrowserChromePolicy.allowWebTabSwipe(false,false,false,2,true));
+        check(!BrowserChromePolicy.allowWebTabSwipe(true,true,false,2,true));
+        check(!BrowserChromePolicy.allowWebTabSwipe(true,false,true,2,true));
+        check(!BrowserChromePolicy.allowWebTabSwipe(true,false,false,2,false));
         System.out.println("BrowserChromePolicy: "+checks+" checks passed");
     }
 }
