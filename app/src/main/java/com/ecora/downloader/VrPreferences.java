@@ -14,6 +14,12 @@ final class VrPreferences {
     }
     void save(VrMath.Config c){p.edit().putFloat("width",c.width).putFloat("distance",c.distance).putFloat("x",c.x).putFloat("y",c.y)
         .putFloat("ipd",c.ipd).putFloat("warp",c.warp).putFloat("fov",c.fov).putBoolean("dwell",c.dwell).apply();}
+    VrScreenGeometry.Spec screen(){
+        VrScreenGeometry.Mode mode=VrScreenGeometry.Mode.FLAT;
+        try{mode=VrScreenGeometry.Mode.valueOf(p.getString("screenMode","FLAT"));}catch(IllegalArgumentException ignored){}
+        return new VrScreenGeometry.Spec(mode,p.getInt("screenDegrees",70));
+    }
+    void saveScreen(VrScreenGeometry.Spec s){p.edit().putString("screenMode",s.mode.name()).putInt("screenDegrees",s.degrees).apply();}
     VrProfile profile(){try{return VrProfile.parse(p.getString("profile",""));}catch(RuntimeException e){return null;}}
     VrMath.Config importProfile(VrProfile profile,VrMath.Config c){
         p.edit().putString("profile",profile.payload).apply();

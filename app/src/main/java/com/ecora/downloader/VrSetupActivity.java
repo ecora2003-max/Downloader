@@ -78,6 +78,15 @@ final class VrSetupPanel extends LinearLayout {
         addButton("Standard-Brillenprofil auswählen",()->new AlertDialog.Builder(host).setTitle("Nur für passende Brillen").setItems(new String[]{"Google Cardboard v1 (2014)","Google Cardboard v2 (2015)"},(d,w)->accept(w==0?VrProfile.V1:VrProfile.V2)).setNegativeButton("Abbrechen",null).show());
         if(profile!=null||optics.calibrated)addButton("Optik auf Standard zurücksetzen",()->{prefs.clearProfile();profile=null;optics=prefs.optics();config=new VrMath.Config(config.width,config.distance,config.x,config.y,.064f,0,78,config.dwell);prefs.save(config);render();});
         section("Leinwand");
+        VrScreenGeometry.Spec screen=prefs.screen();
+        String[] shapes={"Flach","Zylindrisch · horizontal","Sphärisch · horizontal und vertikal"};
+        addButton("Form: "+screen.mode.label,()->new AlertDialog.Builder(host).setTitle("Leinwandform")
+            .setSingleChoiceItems(shapes,screen.mode.ordinal(),(dialog,which)->{
+                prefs.saveScreen(screen.withMode(VrScreenGeometry.Mode.values()[which]));dialog.dismiss();render();
+            }).setNegativeButton("Abbrechen",null).show());
+        if(screen.mode!=VrScreenGeometry.Mode.FLAT)
+            slider("Krümmung",20,110,screen.degrees,v->v+"°",(c,v)->{prefs.saveScreen(prefs.screen().withDegrees(v));return c;});
+        if(screen.mode!=VrScreenGeometry.Mode.FLAT)body.addView(text("Bei starker seitlicher Verschiebung wird die Krümmung begrenzt, damit alle Bereiche bedienbar bleiben.",13,muted));
         slider("Größe",14,48,Math.round(config.width*10),v->String.format(Locale.GERMANY,"%.1f m",v/10f),(c,v)->new VrMath.Config(v/10f,c.distance,c.x,c.y,c.ipd,c.warp,c.fov,c.dwell));
         slider("Abstand",15,50,Math.round(config.distance*10),v->String.format(Locale.GERMANY,"%.1f m",v/10f),(c,v)->new VrMath.Config(c.width,v/10f,c.x,c.y,c.ipd,c.warp,c.fov,c.dwell));
         slider("Horizontale Position",-120,120,Math.round(config.x*100),v->v+" cm",(c,v)->new VrMath.Config(c.width,c.distance,v/100f,c.y,c.ipd,c.warp,c.fov,c.dwell));
@@ -96,13 +105,13 @@ final class VrSetupPanel extends LinearLayout {
         opticalSlider("K3 · radial","k3",-2000,3000,Math.round(optics.coefficient(2)*1000),this::coefficientText);
         addButton("Kalibrierungswerte exakt eingeben",this::preciseOptics);
         slider("Zusätzliche Feinjustierung",-22,22,Math.round(config.warp*100),v->String.format(Locale.GERMANY,"%+.2f",v/100f),(c,v)->new VrMath.Config(c.width,c.distance,c.x,c.y,c.ipd,v/100f,c.fov,c.dwell));
-        body.addView(text("K1–K3 korrigieren die Linsenoptik im VR-Renderer. Die Leinwand bleibt flach und behält ihr Seitenverhältnis. QR- und JSON-Werte sind Ausgangspunkte für die Kalibrierung.",13,muted));
+        body.addView(text("K1–K3 korrigieren die Linsenoptik im VR-Renderer. Die Linsenkorrektur ist unabhängig von der gewählten Leinwandform. QR- und JSON-Werte sind Ausgangspunkte für die Kalibrierung.",13,muted));
         section("Steuerung & Umgebung");
         toggle("Blickhalten zum Auswählen",config.dwell,b->{config=new VrMath.Config(config.width,config.distance,config.x,config.y,config.ipd,config.warp,config.fov,b);prefs.save(config);});
         int ms=prefs.dwellMs();slider("Blickhaltezeit",7,35,Math.round(ms/100f),v->String.format(Locale.GERMANY,"%.1f s",v/10f),(c,v)->{prefs.dwellMs(v*100);return c;});
         toggle("Raumgitter anzeigen",prefs.grid(),prefs::grid);
         toggle("Kinomodus beim Start",prefs.cinema(),prefs::cinema);
-        body.addView(text("Tippen oder Brillentaste = auswählen. Lang halten = neu zentrieren. ↑ / ↓ im Dock oder Richtungstasten = scrollen. Das Kino-Dock kann jederzeit wieder eingeblendet werden.",14,muted));
+        body.addView(text("Tippen oder Brillentaste = auswählen. Nach 4 s verschwindet der Blickpunkt; einmal tippen, um ihn wieder anzuzeigen. Lang halten = neu zentrieren. ↑ / ↓ im Dock oder Richtungstasten = scrollen. Das Kino-Dock kann jederzeit wieder eingeblendet werden.",14,muted));
         addButton("Alle VR-Einstellungen zurücksetzen",()->new AlertDialog.Builder(host).setTitle("VR zurücksetzen?").setMessage("Nur VR-Profil und Kalibrierung werden gelöscht. Browserdaten bleiben erhalten.").setNegativeButton("Abbrechen",null).setPositiveButton("Zurücksetzen",(d,w)->{config=prefs.reset();profile=null;optics=prefs.optics();render();}).show());
         Button startButton=button("VR starten",start,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(54));lp.topMargin=dp(8);outer.addView(startButton,lp);removeAllViews();addView(outer,new LinearLayout.LayoutParams(-1,-1));
     }

@@ -1,0 +1,42 @@
+name: Android build
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify VR geometry and interaction
+        run: |
+          mkdir -p /tmp/browsa-tests
+          javac -d /tmp/browsa-tests app/src/main/java/com/ecora/downloader/{VrMath,VrScreenGeometry,VrPointerPolicy}.java tools/{VrMathCheck,VrScreenCheck}.java
+          java -cp /tmp/browsa-tests com.ecora.downloader.VrMathCheck
+          java -cp /tmp/browsa-tests com.ecora.downloader.VrScreenCheck
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Build unsigned release
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon :app:assembleRelease
+      - name: Verify alignment and prepare official signer
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 app/build/outputs/apk/release/app-release-unsigned.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" /tmp/apksigner.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Browsa-unsigned-release
+          path: |
+            app/build/outputs/apk/release/*.apk
+            /tmp/apksigner.jar
+          if-no-files-found: error

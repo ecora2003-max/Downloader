@@ -415,3 +415,14 @@ Tab-Karte bleiben auf gleicher Höhe, die 80 % Deckkraft bleibt erhalten.
 Das Kartenraster beginnt etwas tiefer, mit einem leicht größeren Abstand
 zwischen Seitentitel und innerer Vorschau. Überschrift, X und
 Vorschau-Seitenverhältnis bleiben unverändert.
+
+### 1.10.0: Räumliche 2D-Leinwand und unauffälliger Blickpunkt
+
+Vor dem Start sowie im VR-Setup stehen drei gespeicherte Leinwandformen zur
+Wahl: flach, zylindrisch (horizontal gebogen), sphärisch (horizontal und
+vertikal gebogen). Die Krümmung ist zwischen 20° und 110° einstellbar.
+Webseiten, Browser-Oberfläche und normale Videos bleiben 2D-Inhalte.
+Beide Augen und die Blicksteuerung verwenden dieselbe Geometrie; die
+Brillenkorrektur bleibt unabhängig davon aktiv. Nach vier Sekunden ohne
+Eingabe blendet der Blickpunkt über 220 ms aus. Erstes Tippen weckt ihn,
+weiteres Tippen wählt aus; langes Halten zentriert weiterhin.
