@@ -23,6 +23,8 @@ jobs:
           java -cp /tmp/browsa-tests com.ecora.downloader.VrMathCheck
           java -cp /tmp/browsa-tests com.ecora.downloader.VrScreenCheck
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build unsigned release
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
