@@ -89,14 +89,18 @@ final class VrSession implements SensorEventListener {
     private final LinkedHashMap<String,TextView> values=new LinkedHashMap<>();
     private final java.util.ArrayList<Button> letterKeys=new java.util.ArrayList<>();
     private boolean shifted,stopped,ready,dragBusy;
-    private long pressAt=0,lastClick=0,stableSince=0;
+    private volatile long pressAt=0;
+    private long lastClick=0,stableSince=0;
+    private volatile long pointerAt=SystemClock.uptimeMillis();
+    private boolean wakeOnly;
     private boolean dwellLatched;
     private VrMath.Hit stableHit,hit;
     private float[] reference,latest;
     private int lastRotation=-1;
     private volatile float[] pose=VrMath.IDENTITY.clone();
     private volatile VrMath.Config config;
-    private volatile VrMath.Hit gaze;
+    private volatile VrScreenGeometry.Spec screen;
+    private Button[] shapeButtons;
     private volatile float dwellProgress;
     private final Runnable startupTimeout=()->fail("VR-Anzeige konnte nicht gestartet werden.");
     private boolean firstFrame;
@@ -105,7 +109,7 @@ final class VrSession implements SensorEventListener {
         sensors=(SensorManager)activity.getSystemService(Context.SENSOR_SERVICE);
         Sensor game=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
         rotationSensor=game!=null?game:sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-        preferences=new VrPreferences(activity);config=preferences.load();calibration=preferences.optics();showGrid=preferences.grid();cinema=preferences.cinema();dwellMillis=preferences.dwellMs();
+        preferences=new VrPreferences(activity);config=preferences.load();screen=preferences.screen();calibration=preferences.optics();showGrid=preferences.grid();cinema=preferences.cinema();dwellMillis=preferences.dwellMs();
         phoneDensityDpi=activity.getResources().getDisplayMetrics().densityDpi;
         densityDpi=VrMath.fallbackViewport(phoneDensityDpi).densityDpi;
         oldOrientation=activity.getRequestedOrientation();
@@ -182,7 +186,7 @@ final class VrSession implements SensorEventListener {
                     ()->fail("Auswahlfenster konnte nicht sicher in VR angezeigt werden."));
                 popupBridge.start();
             }
-            host.vrReady();recenter();message("Blick ausrichten · tippen = auswählen · lang halten = zentrieren · Setup für Brillenkorrektur");
+            host.vrReady();recenter();message("Tippen = auswählen / Blickpunkt wecken · lang halten = zentrieren · Setup für Leinwand und Optik");
         }catch(RuntimeException|LinkageError failure){fail("Virtuelle Anzeige ist auf diesem Gerät nicht verfügbar.");}
     }
     private VirtualDisplay createDisplay(DisplayManager manager,VrMath.Viewport size,Surface surface){
@@ -294,7 +298,7 @@ final class VrSession implements SensorEventListener {
         contentHost.addView(current,lp);
         main.postDelayed(()->{if(notice==current){contentHost.removeView(current);notice=null;}},3000);
     }
-    private void closeSettings(){if(settings!=null){contentHost.removeView(settings);settings=null;values.clear();dwellButton=null;distortionButton=null;resetDwell();}}
+    private void closeSettings(){if(settings!=null){contentHost.removeView(settings);settings=null;values.clear();shapeButtons=null;dwellButton=null;distortionButton=null;resetDwell();}}
     private void toggleSettings(){
         if(settings!=null){closeSettings();return;}showKeyboard(false);
         Context c=presentation.getContext();
@@ -302,6 +306,13 @@ final class VrSession implements SensorEventListener {
         LinearLayout body=column(c);body.setPadding(dp(12),dp(5),dp(12),dp(5));
         LinearLayout top=row(c);TextView heading=label(c,"VR · Einrichtung",16);top.addView(heading,new LinearLayout.LayoutParams(0,dp(34),1));
         addKey(top,key(c,"Schließen",this::closeSettings),.5f,32);body.addView(top);
+        LinearLayout shapes=row(c);shapeButtons=new Button[VrScreenGeometry.Mode.values().length];
+        for(VrScreenGeometry.Mode mode:VrScreenGeometry.Mode.values()){
+            Button button=key(c,mode.label,()->{setScreen(screen.withMode(mode));});
+            shapeButtons[mode.ordinal()]=button;addKey(shapes,button,1,34);
+        }
+        body.addView(shapes);
+        body.addView(setting(c,"curve","Krümmung"));
         String[][] pairs={{"size","Leinwand","distance","Abstand"},{"x","Seitwärts","y","Höhe"},{"ipd","Linsenabstand","fov","Sichtfeld"},{"screenToLens","Display–Linse","verticalDistance","Vertikaler Abstand"},{"k1","K1","k2","K2"},{"k3","K3","alignment","Ausrichtung"},{"warp","Feinjustierung","volume","Lautstärke"}};
         for(String[] pair:pairs){
             LinearLayout r=row(c);
@@ -312,7 +323,7 @@ final class VrSession implements SensorEventListener {
         Button dwell=key(c,"",()->{config=config.adjust("dwell",1);save();refreshSettings();resetDwell();});dwellButton=dwell;
         addKey(actions,dwell,1.3f,34);
         addKey(actions,key(c,"Zentrieren",this::recenter),1,34);
-        addKey(actions,key(c,"Standard",()->{config=preferences.reset();calibration=preferences.optics();showGrid=true;dwellMillis=preferences.dwellMs();recenter();refreshSettings();}),1,34);
+        addKey(actions,key(c,"Standard",()->{config=preferences.reset();screen=preferences.screen();calibration=preferences.optics();showGrid=true;dwellMillis=preferences.dwellMs();recenter();refreshSettings();}),1,34);
         body.addView(actions);
         LinearLayout opticalActions=row(c);
         distortionButton=key(c,"",()->{calibration=calibration.enabled(!calibration.enabled);preferences.saveOptics(calibration);refreshSettings();resetDwell();});
@@ -335,6 +346,10 @@ final class VrSession implements SensorEventListener {
         addKey(r,key(c,"+",()->adjust(name,1)),.38f,34);return r;
     }
     private void adjust(String name,int dir){
+        if("curve".equals(name)){
+            if(screen.mode!=VrScreenGeometry.Mode.FLAT)setScreen(screen.withDegrees(screen.degrees+dir*5));
+            return;
+        }
         if("volume".equals(name)){
             AudioManager a=(AudioManager)activity.getSystemService(Context.AUDIO_SERVICE);
             if(a!=null)a.adjustStreamVolume(AudioManager.STREAM_MUSIC,dir>0?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER,0);
@@ -346,8 +361,14 @@ final class VrSession implements SensorEventListener {
         }
         refreshSettings();resetDwell();
     }
+    private void setScreen(VrScreenGeometry.Spec s){
+        screen=s;preferences.saveScreen(s);resetDwell();updateGaze();refreshSettings();
+    }
     private void refreshSettings(){
         VrMath.Config c=config;
+        put("curve",screen.mode==VrScreenGeometry.Mode.FLAT?"Flach":screen.effectiveDegrees(c)+"°"+(screen.effectiveDegrees(c)<screen.degrees?" (begrenzt)":""));
+        if(shapeButtons!=null)for(VrScreenGeometry.Mode mode:VrScreenGeometry.Mode.values())
+            shapeButtons[mode.ordinal()].setTextColor(mode==screen.mode?0xff9bc7ff:0xfff3f5f7);
         put("size",String.format(Locale.GERMANY,"%.2f m",c.width));put("distance",String.format(Locale.GERMANY,"%.2f m",c.distance));
         put("x",String.format(Locale.GERMANY,"%+.0f cm",c.x*100));put("y",String.format(Locale.GERMANY,"%+.0f cm",c.y*100));
         put("ipd",String.format(Locale.GERMANY,"%.0f mm",c.ipd*1000));put("fov",String.format(Locale.GERMANY,"%.0f°",c.fov));
@@ -363,9 +384,12 @@ final class VrSession implements SensorEventListener {
     }
     private void put(String name,String text){TextView v=values.get(name);if(v!=null)v.setText(text);}
     private void save(){preferences.save(config);}
-    void recenter(){reference=latest==null?null:latest.clone();pose=VrMath.IDENTITY.clone();resetDwell();updateGaze();}
+    void recenter(){pointerAt=SystemClock.uptimeMillis();reference=latest==null?null:latest.clone();pose=VrMath.IDENTITY.clone();resetDwell();updateGaze();}
     private void resetDwell(){stableHit=null;stableSince=0;dwellLatched=false;dwellProgress=0;}
-    private void updateGaze(){hit=VrMath.gaze(pose,config);gaze=hit;updateDockFocus(hit);}
+    private void updateGaze(){
+        hit=VrScreenGeometry.gaze(pose,config,screen);
+        updateDockFocus(VrPointerPolicy.interactive(SystemClock.uptimeMillis(),pointerAt,pressAt!=0)?hit:null);
+    }
     @Override public void onSensorChanged(SensorEvent e){
         if(stopped)return;float[] rotation=new float[9],screen=new float[9];SensorManager.getRotationMatrixFromVector(rotation,e.values);
         int r=activity.getWindowManager().getDefaultDisplay().getRotation();
@@ -377,6 +401,7 @@ final class VrSession implements SensorEventListener {
         latest=screen;
         if(reference==null||r!=lastRotation){reference=screen.clone();lastRotation=r;resetDwell();}
         pose=VrMath.relative(reference,screen);updateGaze();
+        if(!VrPointerPolicy.interactive(SystemClock.uptimeMillis(),pointerAt,pressAt!=0)){resetDwell();return;}
         if(!config.dwell||!isReady()||!firstFrame||dragBusy||pressAt!=0){dwellProgress=0;return;}
         long now=SystemClock.uptimeMillis();
         if(hit==null){resetDwell();return;}
@@ -387,14 +412,26 @@ final class VrSession implements SensorEventListener {
         }
     }
     @Override public void onAccuracyChanged(Sensor s,int accuracy){}
-    private void triggerDown(){if(pressAt==0)pressAt=SystemClock.uptimeMillis();}
-    private void triggerUp(){if(pressAt==0)return;long duration=SystemClock.uptimeMillis()-pressAt;pressAt=0;
-        if(duration>=750){recenter();return;}if(isReady()&&firstFrame){click(hit);dwellLatched=true;}}
+    private void triggerDown(){
+        if(pressAt!=0)return;
+        long now=SystemClock.uptimeMillis();
+        wakeOnly=!VrPointerPolicy.interactive(now,pointerAt,false);
+        pressAt=now;pointerAt=now;resetDwell();updateGaze();
+    }
+    private void triggerUp(){
+        if(pressAt==0)return;
+        long now=SystemClock.uptimeMillis(),duration=now-pressAt;
+        pointerAt=now;pressAt=0;boolean wake=wakeOnly;wakeOnly=false;
+        if(duration>=750){recenter();return;}
+        updateGaze();
+        if(!wake&&isReady()&&firstFrame){click(hit);dwellLatched=true;}
+        else resetDwell();
+    }
     boolean handleKey(KeyEvent e){
         int code=e.getKeyCode();
         if(code==KeyEvent.KEYCODE_BACK&&popupActive()){if(e.getAction()==KeyEvent.ACTION_UP)back();return true;}
         if(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN||code==KeyEvent.KEYCODE_PAGE_UP||code==KeyEvent.KEYCODE_PAGE_DOWN){
-            if(e.getAction()==KeyEvent.ACTION_DOWN&&isReady())scroll(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_PAGE_UP?-1:1);
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&isReady()){pointerAt=SystemClock.uptimeMillis();scroll(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_PAGE_UP?-1:1);}
             return true;
         }
         if(code==KeyEvent.KEYCODE_BUTTON_B){if(e.getAction()==KeyEvent.ACTION_UP){if(cinema)setCinema(false);else back();}return true;}
@@ -447,7 +484,7 @@ final class VrSession implements SensorEventListener {
         @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:triggerDown();return true;
             case MotionEvent.ACTION_UP:triggerUp();return true;
-            case MotionEvent.ACTION_CANCEL:pressAt=0;resetDwell();return true;
+            case MotionEvent.ACTION_CANCEL:pointerAt=SystemClock.uptimeMillis();pressAt=0;wakeOnly=false;resetDwell();return true;
             default:return true;}}
     }
     private final class Renderer implements GLSurfaceView.Renderer {
@@ -455,8 +492,11 @@ final class VrSession implements SensorEventListener {
         private SurfaceTexture stream;
         private Surface surface;
         private final AtomicBoolean frame=new AtomicBoolean();
-        private final float[] texMatrix=new float[16],view=new float[16],projection=new float[16],model=new float[16],pv=new float[16],mvp=new float[16];
+        private final float[] texMatrix=new float[16],view=new float[16],projection=new float[16],model=new float[16],pv=new float[16];
         private FloatBuffer mesh,point,grid;
+        private final float[] cursorPoint=new float[3];
+        private VrMath.Config meshConfig;
+        private VrScreenGeometry.Spec meshScreen;
         private boolean hasImage;
         private final float[] distortion=new float[4];
         private float physicalW=.15f,physicalH=.068f;
@@ -473,7 +513,7 @@ final class VrSession implements SensorEventListener {
             try{
                 release();
                 program=link(
-                    "attribute vec2 pos;attribute vec2 uv;uniform mat4 mvp;uniform mat4 texMat;varying mediump vec2 tc;varying mediump float panelV;"+DEFORM+"void main(){vec4 p=mvp*vec4(pos,0.,1.);if(p.w>0.001){p.xy=bend(p.xy/p.w)*p.w;}gl_Position=p;tc=(texMat*vec4(uv,0.,1.)).xy;panelV=uv.y;}",
+                    "attribute vec3 pos;attribute vec2 uv;uniform mat4 mvp;uniform mat4 texMat;varying mediump vec2 tc;varying mediump float panelV;"+DEFORM+"void main(){vec4 p=mvp*vec4(pos,1.);if(p.w>0.001){p.xy=bend(p.xy/p.w)*p.w;}gl_Position=p;tc=(texMat*vec4(uv,0.,1.)).xy;panelV=uv.y;}",
                     "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES image;uniform float floatingBoundary;varying mediump vec2 tc;varying mediump float panelV;void main(){vec4 c=texture2D(image,tc);if(panelV<floatingBoundary){float m=max(c.r,max(c.g,c.b));float a=smoothstep(.008,.09,m)*mix(.72,1.,smoothstep(.22,.70,m));if(a<.008)discard;gl_FragColor=vec4(c.rgb,a);}else gl_FragColor=vec4(c.rgb,1.);}");
                 flat=link(
                     "attribute vec3 pos;uniform mat4 mvp;uniform float size;"+DEFORM+"void main(){vec4 p=mvp*vec4(pos,1.);if(p.w>0.001){p.xy=bend(p.xy/p.w)*p.w;}gl_Position=p;gl_PointSize=size;}",
@@ -488,7 +528,7 @@ final class VrSession implements SensorEventListener {
                 final VrMath.Viewport layout=existing!=null?existing:VrMath.viewport(phoneDensityDpi,maxTexture[0]);
                 stream=new SurfaceTexture(texture);stream.setDefaultBufferSize(layout.width,layout.height);stream.setOnFrameAvailableListener(s->frame.set(true));
                 surface=new Surface(stream);final Surface destination=surface;final SurfaceTexture destinationBuffer=stream;
-                Matrix.setIdentityM(texMatrix,0);mesh=mesh();point=buffer(new float[3]);grid=grid();
+                Matrix.setIdentityM(texMatrix,0);mesh=null;meshConfig=null;meshScreen=null;point=buffer(new float[3]);grid=grid();
                 GLES20.glClearColor(.026f,.033f,.047f,1f);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
                 main.post(()->displayReady(destination,destinationBuffer,layout));
             }catch(RuntimeException|LinkageError failure){main.post(()->fail("OpenGL-VR ist auf diesem Gerät nicht verfügbar."));}
@@ -505,7 +545,16 @@ final class VrSession implements SensorEventListener {
                 stream.updateTexImage();stream.getTransformMatrix(texMatrix);
                 if(!hasImage){hasImage=true;main.post(()->{if(!stopped){firstFrame=true;main.removeCallbacks(startupTimeout);}});}
             }catch(RuntimeException failure){main.post(()->fail("VR-Bild konnte nicht übertragen werden."));return;}
-            VrMath.Config c=config;float[] r=pose;VrMath.Hit cursor=gaze;
+            VrMath.Config c=config;VrScreenGeometry.Spec shape=screen;float[] r=pose;
+            float opacity=VrPointerPolicy.alpha(SystemClock.uptimeMillis(),pointerAt,pressAt!=0);
+            VrMath.Hit cursor=opacity>0?VrScreenGeometry.gaze(r,c,shape):null;
+            if(mesh==null||shape!=meshScreen||meshConfig==null||meshConfig.width!=c.width||meshConfig.distance!=c.distance||meshConfig.x!=c.x||meshConfig.y!=c.y){
+                int nx=shape.mode==VrScreenGeometry.Mode.FLAT?28:48,ny=shape.mode==VrScreenGeometry.Mode.FLAT?18:30;
+                float[] vertices=VrScreenGeometry.mesh(c,shape,nx,ny);
+                if(mesh!=null&&mesh.capacity()==vertices.length){mesh.clear();mesh.put(vertices);mesh.position(0);}
+                else mesh=buffer(vertices);
+                vertexCount=vertices.length/5;meshConfig=c;meshScreen=shape;
+            }
             frameOptics=calibration;
             if(cachedConfig!=c||cachedOptics!=frameOptics){
                 cachedConfig=c;cachedOptics=frameOptics;
@@ -518,10 +567,8 @@ final class VrSession implements SensorEventListener {
                 VrMath.view(r,(eye==0?-1:1)*c.ipd/2f,view);project(c,eye,w);
                 Matrix.multiplyMM(pv,0,projection,0,view,0);
                 if(showGrid&&!cinema)drawGrid(c);
-                Matrix.setIdentityM(model,0);Matrix.translateM(model,0,c.x,c.y,-c.distance);Matrix.scaleM(model,0,c.width/2f,c.height()/2f,1f);
-                Matrix.multiplyMM(mvp,0,pv,0,model,0);
                 if(hasImage)drawScreen(c);
-                drawPointer(c,cursor);
+                if(opacity>0)drawPointer(c,shape,cursor,opacity);
             }
         }
         private void project(VrMath.Config c,int eye,int w){
@@ -547,9 +594,9 @@ final class VrSession implements SensorEventListener {
         }
         private void drawScreen(VrMath.Config c){
             GLES20.glUseProgram(program);int p=GLES20.glGetAttribLocation(program,"pos"),u=GLES20.glGetAttribLocation(program,"uv");
-            mesh.position(0);GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,16,mesh);GLES20.glEnableVertexAttribArray(p);
-            mesh.position(2);GLES20.glVertexAttribPointer(u,2,GLES20.GL_FLOAT,false,16,mesh);GLES20.glEnableVertexAttribArray(u);
-            matrix(program,"mvp",mvp);matrix(program,"texMat",texMatrix);lens(program,c,true);
+            mesh.position(0);GLES20.glVertexAttribPointer(p,3,GLES20.GL_FLOAT,false,20,mesh);GLES20.glEnableVertexAttribArray(p);
+            mesh.position(3);GLES20.glVertexAttribPointer(u,2,GLES20.GL_FLOAT,false,20,mesh);GLES20.glEnableVertexAttribArray(u);
+            matrix(program,"mvp",pv);matrix(program,"texMat",texMatrix);lens(program,c,true);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(program,"image"),0);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program,"floatingBoundary"),floatingBoundary);
@@ -564,29 +611,23 @@ final class VrSession implements SensorEventListener {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"point"),0);GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),1);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),.073f,.096f,.132f,1);GLES20.glDrawArrays(GLES20.GL_LINES,0,grid.capacity()/3);GLES20.glDisableVertexAttribArray(location);
         }
-        private void drawPointer(VrMath.Config c,VrMath.Hit cursor){
+        private void drawPointer(VrMath.Config c,VrScreenGeometry.Spec shape,VrMath.Hit cursor,float opacity){
             GLES20.glUseProgram(flat);int p=GLES20.glGetAttribLocation(flat,"pos");
-            point.position(0);point.put(cursor==null?0:cursor.u*2-1).put(cursor==null?0:1-cursor.v*2).put(0);point.position(0);
+            if(cursor==null)java.util.Arrays.fill(cursorPoint,0);
+            else VrScreenGeometry.point(c,shape,cursor.u,cursor.v,cursorPoint,0);
+            point.position(0);point.put(cursorPoint);point.position(0);
+            GLES20.glEnable(GLES20.GL_BLEND);GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
             GLES20.glVertexAttribPointer(p,3,GLES20.GL_FLOAT,false,0,point);GLES20.glEnableVertexAttribArray(p);
-            if(cursor==null){Matrix.setIdentityM(model,0);if(frameEye!=null)Matrix.translateM(model,0,frameEye.centerX,frameEye.centerY,0);matrix(flat,"mvp",model);}else matrix(flat,"mvp",mvp);
+            if(cursor==null){Matrix.setIdentityM(model,0);if(frameEye!=null)Matrix.translateM(model,0,frameEye.centerX,frameEye.centerY,0);matrix(flat,"mvp",model);}else matrix(flat,"mvp",pv);
             lens(flat,c,cursor!=null);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"point"),1);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),Math.max(12,screenHeight*.015f));
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),.035f,.055f,.07f,1);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),.035f,.055f,.07f,opacity);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(flat,"size"),Math.max(8,screenHeight*.010f));
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),1f-dwellProgress*.5f,1,1,1);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
-            GLES20.glDisableVertexAttribArray(p);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(flat,"color"),1f-dwellProgress*.5f,1,1,opacity);GLES20.glDrawArrays(GLES20.GL_POINTS,0,1);
+            GLES20.glDisableVertexAttribArray(p);GLES20.glDisable(GLES20.GL_BLEND);
         }
         private void matrix(int pr,String key,float[] m){GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(pr,key),1,false,m,0);}
-        private FloatBuffer mesh(){
-            int nx=28,ny=18;float[] a=new float[nx*ny*6*4];int n=0;
-            for(int y=0;y<ny;y++)for(int x=0;x<nx;x++){
-                float u=x/(float)nx,v=y/(float)ny,U=(x+1)/(float)nx,V=(y+1)/(float)ny;
-                for(float[] vertex:new float[][]{{u,v},{U,v},{U,V},{u,v},{U,V},{u,V}}){
-                    a[n++]=vertex[0]*2-1;a[n++]=vertex[1]*2-1;a[n++]=vertex[0];a[n++]=vertex[1];
-                }
-            }vertexCount=n/4;return buffer(a);
-        }
         private FloatBuffer grid(){
             java.util.ArrayList<Float> list=new java.util.ArrayList<>();
             for(int i=-7;i<=7;i++)line(list,i,-1.7f,-1,i,-1.7f,-14);
