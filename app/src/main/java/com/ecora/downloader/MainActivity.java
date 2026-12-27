@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private int BG,CARD,ACCENT,TEXT,MUTED,BORDER,ON_ACCENT,WARN_TEXT;
     private boolean dark, pageDark;
     private VrSession vr;
+    private MediaCastController mediaCast;
     private static final int VR_SETUP_REQUEST=804;
     private static final String HOME_URL="https://www.google.com/";
     private boolean startVrAfterSetup;
@@ -3051,11 +3052,32 @@ public class MainActivity extends Activity {
             boolean canOpen=MediaClassifier.https(i.url)&&i.kind!=MediaClassifier.Kind.BLOB;
             open.setEnabled(canOpen);open.setAlpha(canOpen?1f:.5f);
             open.setOnClickListener(v->openTab(i.url));
-            card.addView(open,new LinearLayout.LayoutParams(-1,dp(42)));
+            LinearLayout actions=horizontal();
+            actions.addView(open,new LinearLayout.LayoutParams(0,dp(42),1));
+            Button cast=button("Cast",false);cast.setTextColor(ACCENT);
+            cast.setBackground(glass(glassTint(230),13,false,false));setIcon(cast,"cast",ACCENT,18,false);
+            cast.setContentDescription("Medien auf Google Cast übertragen");
+            cast.setOnClickListener(v->castItem(i));
+            LinearLayout.LayoutParams castParams=new LinearLayout.LayoutParams(dp(88),dp(42));
+            castParams.leftMargin=dp(8);actions.addView(cast,castParams);card.addView(actions);
             if(!canOpen&&i.kind==MediaClassifier.Kind.BLOB)
                 card.addView(text("Nur im ursprünglichen Browser-Tab verfügbar.",11,MUTED,false));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(9));results.addView(card,lp);
         }
+    }
+    private void castItem(Item item){
+        nativeDialogMode();
+        String mime=CastMediaPolicy.contentType(item.url,item.kind);
+        if(mime==null){
+            if(item.kind==MediaClassifier.Kind.EMBED&&MediaClassifier.https(item.url)){
+                new AlertDialog.Builder(this).setTitle("Video in Einbettung finden")
+                    .setMessage("Diese Einbettung ist eine Webseite, kein direkter Videostream. Öffne sie, damit Browsa die enthaltenen Medien erkennen kann.")
+                    .setNegativeButton("Abbrechen",null).setPositiveButton("Tab öffnen",(d,w)->openTab(item.url)).show();
+            }else toast("Dieser Treffer hat keine direkt übertragbare Video-URL. Wähle einen erkannten Stream.");
+            return;
+        }
+        if(mediaCast==null)mediaCast=new MediaCastController(this,this::toast);
+        mediaCast.cast(item.url,mime);
     }
     private void loadBookmarks(){
         String raw=getSharedPreferences("bookmarks",MODE_PRIVATE).getString("entries","[]");
@@ -3556,7 +3578,7 @@ public class MainActivity extends Activity {
         if(leaveApp)super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
+        closed=true;if(mediaCast!=null)mediaCast.destroy();if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
