@@ -26,6 +26,8 @@ jobs:
           java -cp /tmp/browsa-tests com.ecora.downloader.CastMediaPolicyCheck
           javac -d /tmp/browsa-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,TabSession,BrowserDisplayPolicy}.java tools/BrowserDisplayPolicyCheck.java
           java -cp /tmp/browsa-tests com.ecora.downloader.BrowserDisplayPolicyCheck
+          javac -d /tmp/browsa-tests app/src/main/java/com/ecora/downloader/BrowserChromePolicy.java tools/BrowserChromePolicyCheck.java
+          java -cp /tmp/browsa-tests com.ecora.downloader.BrowserChromePolicyCheck
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
