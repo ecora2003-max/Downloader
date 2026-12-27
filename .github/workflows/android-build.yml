@@ -24,6 +24,8 @@ jobs:
           java -cp /tmp/browsa-tests com.ecora.downloader.VrScreenCheck
           javac -d /tmp/browsa-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,CastMediaPolicy}.java tools/CastMediaPolicyCheck.java
           java -cp /tmp/browsa-tests com.ecora.downloader.CastMediaPolicyCheck
+          javac -d /tmp/browsa-tests app/src/main/java/com/ecora/downloader/{MediaClassifier,TabSession,BrowserDisplayPolicy}.java tools/BrowserDisplayPolicyCheck.java
+          java -cp /tmp/browsa-tests com.ecora.downloader.BrowserDisplayPolicyCheck
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'

@@ -12,15 +12,18 @@ final class TabSession {
     private static final int MAX_URL=65535,MAX_TITLE=2048,MAX_ENCODED=4*1024*1024;
     static final class Entry {
         final String url,title;
-        final boolean protectedMode,internalBlocked,overlayProtection;
+        final boolean protectedMode,internalBlocked,overlayProtection,desktopMode;
         Entry(String url,String title,boolean protectedMode,boolean internalBlocked,boolean overlayProtection){
+            this(url,title,protectedMode,internalBlocked,overlayProtection,false);
+        }
+        Entry(String url,String title,boolean protectedMode,boolean internalBlocked,boolean overlayProtection,boolean desktopMode){
             this.url=url;
             String label=title==null?"":title;
             this.title=label.length()>MAX_TITLE?label.substring(0,MAX_TITLE):label;
-            this.protectedMode=protectedMode;this.internalBlocked=internalBlocked;this.overlayProtection=overlayProtection;
+            this.protectedMode=protectedMode;this.internalBlocked=internalBlocked;this.overlayProtection=overlayProtection;this.desktopMode=desktopMode;
         }
         boolean valid(){return url!=null&&url.length()<=MAX_URL&&MediaClassifier.https(url);}
-        int flags(){return (protectedMode?1:0)|(internalBlocked?2:0)|(overlayProtection?4:0);}
+        int flags(){return (protectedMode?1:0)|(internalBlocked?2:0)|(overlayProtection?4:0)|(desktopMode?8:0);}
     }
     final List<Entry> entries;
     final int active;
@@ -62,8 +65,8 @@ final class TabSession {
                 String[] values=lines[i].split("\t",-1);
                 if(values.length==3){
                     int flags=Integer.parseInt(values[0]);
-                    if(flags>=0&&flags<=7)entry=new Entry(decodeText(values[1]),decodeText(values[2]),
-                        (flags&1)!=0,(flags&2)!=0,(flags&4)!=0);
+                    if(flags>=0&&flags<=15)entry=new Entry(decodeText(values[1]),decodeText(values[2]),
+                        (flags&1)!=0,(flags&2)!=0,(flags&4)!=0,(flags&8)!=0);
                 }
             }catch(IllegalArgumentException ignored){}
             rows.add(entry);
