@@ -465,36 +465,38 @@ public class MainActivity extends Activity {
     private boolean animateChrome(){
         return vr==null&&!immersive()&&!paused&&appRoot!=null&&appRoot.isLaidOut();
     }
-    private boolean watchingVideo(){
-        if(immersive())return true;
-        if("player".equals(selectedTab)&&playerReady&&video!=null&&video.isPlaying())return true;
+    private boolean hideStatusForVideo(){
+        return BrowserChromePolicy.hideStatusForVideo(immersive(),
+            "player".equals(selectedTab)&&playerReady&&video!=null&&video.isPlaying());
+    }
+    private boolean inlineVideoPlaying(){
         if(browsing()&&activeTab!=null){
             for(Item item:activeTab.items.values())if(item.playing)return true;
         }
         return false;
     }
     private void applyStatusVisibility(){
-        boolean playing=watchingVideo(),animate=animateChrome()&&!playing;
+        boolean statusHidden=hideStatusForVideo(),animate=animateChrome()&&!statusHidden;
         if(immersive()&&notchOpen())closeNotchPopup();
         if(immersive()&&toolsExpanded)setToolsExpanded(false);
         // Cross-fade only the app's icons; keep the background and content geometry stable.
         boolean nativeOverlay=nativeStatusVisible||nativeStatusAnimation!=null;
-        boolean showCustom=BrowserChromePolicy.customStatusVisible(vr!=null,playing,nativeOverlay);
+        boolean showCustom=BrowserChromePolicy.customStatusVisible(vr!=null,statusHidden,nativeOverlay);
         chromeMotion.visible(browserStatus,showCustom,0,animate);
-        chromeMotion.visible(statusGradient,BrowserChromePolicy.showStatusGradient(vr!=null,playing,browsing(),overviewVisible()),0,animate);
-        boolean showCounters=BrowserChromePolicy.showCounters(playing,browsing(),overviewVisible(),chromeCollapsed)
+        chromeMotion.visible(statusGradient,BrowserChromePolicy.showStatusGradient(vr!=null,statusHidden,browsing(),overviewVisible()),0,animate);
+        boolean showCounters=BrowserChromePolicy.showCounters(statusHidden,browsing(),overviewVisible(),chromeCollapsed,inlineVideoPlaying())
             &&(vr!=null||!nativeOverlay);
         chromeMotion.visible(floatingStatus,showCounters,0,animate);
         if(blockedLabel!=null){blockedLabel.setClickable(showCounters);blockedLabel.setLongClickable(showCounters);}
         if(mediaCounter!=null)mediaCounter.setClickable(showCounters);
-        applyStatusInsets(playing);
+        applyStatusInsets(statusHidden);
     }
-    private void applyStatusInsets(boolean playing){
+    private void applyStatusInsets(boolean statusHidden){
         // A real reserved area: the WebView is laid out below the status shortcuts,
         // and the browser panel's opaque page color fills the strip without a seam.
         boolean full=immersive();
-        int top=BrowserChromePolicy.reservedTop(vr!=null,full,playing,
-            playing||topCameraCutout==null?safeTop:cutoutSafeTop,statusBandHeight);
+        int top=BrowserChromePolicy.reservedTop(vr!=null,full,statusHidden,
+            statusHidden||topCameraCutout==null?safeTop:cutoutSafeTop,statusBandHeight);
         int bottom=Math.max(safeBottom,keyboardBottom);
         if(browserPanel!=null)browserPanel.setPadding(safeLeft,top,safeRight,keyboardBottom);
         if(notchBubble!=null)layoutNotchBubble(top,bottom);
@@ -892,7 +894,7 @@ public class MainActivity extends Activity {
         }
         LinearLayout.LayoutParams gp=(LinearLayout.LayoutParams)statusCameraGap.getLayoutParams();
         if(gp.width!=gapWidth){gp.width=gapWidth;statusCameraGap.setLayoutParams(gp);}
-        applyStatusInsets(watchingVideo());
+        applyStatusInsets(hideStatusForVideo());
     }
     private Button statusButton(){
         Button b=button("0",false);b.setTextSize(11);b.setSingleLine(true);

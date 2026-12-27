@@ -2,9 +2,16 @@ package com.ecora.downloader;
 
 /** Pure policies shared by the actual UI and regression tests. */
 final class BrowserChromePolicy {
-    static boolean showStatus(boolean vr,boolean playing){return !vr&&!playing;}
-    static boolean showCounters(boolean playing,boolean browser,boolean overview,boolean collapsed){
-        return !playing&&browser&&!overview&&!collapsed;
+    /** Inline playback is not fullscreen and must never suppress the cast controls. */
+    static boolean hideStatusForVideo(boolean fullscreen,boolean localPlayerPlaying){
+        return fullscreen||localPlayerPlaying;
+    }
+    static boolean showStatus(boolean vr,boolean statusHidden){return !vr&&!statusHidden;}
+    static boolean showCounters(boolean statusHidden,boolean browser,boolean overview,boolean collapsed){
+        return showCounters(statusHidden,browser,overview,collapsed,false);
+    }
+    static boolean showCounters(boolean statusHidden,boolean browser,boolean overview,boolean collapsed,boolean inlinePlaying){
+        return !statusHidden&&browser&&!overview&&(!collapsed||inlinePlaying);
     }
     static boolean showStatusGradient(boolean vr,boolean playing,boolean browser,boolean overview){
         return !vr&&!playing&&browser&&!overview;
@@ -175,8 +182,8 @@ final class BrowserChromePolicy {
         return showStatus(vr,playing)&&!nativeVisible;
     }
     static int reservedTop(boolean vr,boolean fullscreen,boolean playing,int safeTop,int bandHeight){
-        // Fullscreen and VR use the original uninterrupted canvas. Inline playback
-        // still respects a physical display cutout even though its status UI is hidden.
+        // Fullscreen and VR use the uninterrupted canvas. Local-player playback
+        // respects the physical cutout; inline browser playback reserves the status band.
         if(vr||fullscreen)return 0;
         return playing?safeTop:Math.max(safeTop,bandHeight);
     }

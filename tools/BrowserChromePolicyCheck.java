@@ -3,6 +3,17 @@ final class BrowserChromePolicyCheck {
     static int checks;
     static void check(boolean result){if(!result)throw new AssertionError("check "+checks);checks++;}
     public static void main(String[] args){
+        // Browser inline playback does not enter the fullscreen/local-player status policy.
+        boolean inlineHidden=BrowserChromePolicy.hideStatusForVideo(false,false);
+        check(!inlineHidden);
+        check(BrowserChromePolicy.showCounters(inlineHidden,true,false,false,true));
+        check(BrowserChromePolicy.showCounters(inlineHidden,true,false,true,true));
+        check(BrowserChromePolicy.showStatusGradient(false,inlineHidden,true,false));
+        check(BrowserChromePolicy.reservedTop(false,false,inlineHidden,24,44)==44);
+        check(BrowserChromePolicy.customStatusVisible(false,inlineHidden,false));
+        check(!BrowserChromePolicy.showCounters(BrowserChromePolicy.hideStatusForVideo(true,false),true,false,true,true));
+        check(!BrowserChromePolicy.showCounters(inlineHidden,true,true,false,true));
+        check(BrowserChromePolicy.hideStatusForVideo(false,true));
         check(BrowserChromePolicy.showStatusGradient(false,false,true,false));
         check(!BrowserChromePolicy.showStatusGradient(true,false,true,false));
         check(!BrowserChromePolicy.showStatusGradient(false,true,true,false));
