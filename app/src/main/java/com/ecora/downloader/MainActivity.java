@@ -51,6 +51,9 @@ public class MainActivity extends Activity {
     private boolean dark, pageDark;
     private VrSession vr;
     private MediaCastController mediaCast;
+    private BrowserBlobCast blobCast;
+    private BrowserTab blobCastTab;
+    private String blobCastUrl;
     private static final int VR_SETUP_REQUEST=804;
     private static final String HOME_URL="https://www.google.com/";
     private boolean startVrAfterSetup;
@@ -1485,6 +1488,7 @@ public class MainActivity extends Activity {
 
     private void closeTab(BrowserTab tab){
         if(tab.closed)return;
+        if(blobCastTab==tab)stopBlobCast();
         if(activeTab==tab&&customView!=null)exitFullscreen();
         boolean reopen=overviewVisible();if(activeTab==tab)cancelWebContext();cancelTabSlide();
         int index=tabs.indexOf(tab);tabs.remove(tab);tab.closed=true;tab.preview=null;
@@ -1737,6 +1741,7 @@ public class MainActivity extends Activity {
                 if(!reported&&!tab.guard.documentMatches(url)&&!url.equals(tab.page))
                     recordNavigation(tab,url,"Seitenwechsel",true);
                 if(tab==activeTab)cancelWebContext();
+                if(blobCastTab==tab)stopBlobCast();
                 tab.guard.started(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.generation++;if(!url.equals(tab.page))tab.title="";tab.page=url;tab.items.clear();tab.hiddenOverlays=0;tab.preview=null;tab.themeHint=0;tab.pageBackground=0;saveTabSession(false);
                 if(tab==activeTab){clearGlassBackdrops();collapseChrome(false);if(!address.hasFocus())address.setText(url);updateResults();refreshControls();}
                 refreshTabs();
@@ -3123,25 +3128,56 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("Video in Einbettung finden")
                     .setMessage("Diese Einbettung ist eine Webseite, kein direkter Videostream. Öffne sie, damit Browsa die enthaltenen Medien erkennen kann.")
                     .setNegativeButton("Abbrechen",null).setPositiveButton("Tab öffnen",(d,w)->openTab(item.url)).show();
-            }else if(item.kind==MediaClassifier.Kind.BLOB)chooseBlobStream();
+            }else if(item.kind==MediaClassifier.Kind.BLOB)chooseBlobStream(item);
             else toast("Dieser Treffer hat keine direkt übertragbare Video-URL. Wähle einen erkannten Stream.");
             return;
         }
-        if(mediaCast==null)mediaCast=new MediaCastController(this,this::toast);
-        mediaCast.cast(item.url,mime);
+        stopBlobCast();
+        castController().cast(item.url,mime);
     }
-    private void chooseBlobStream(){
+    private MediaCastController castController(){
+        if(mediaCast==null)mediaCast=new MediaCastController(this,this::toast,url->{if(url.equals(blobCastUrl))stopBlobCast();},this::stopBlobCast);
+        return mediaCast;
+    }
+    private void stopBlobCast(){
+        BrowserBlobCast job=blobCast;blobCast=null;blobCastTab=null;blobCastUrl=null;
+        if(job!=null)job.close();
+    }
+    private void startBlobCast(BrowserTab tab,Item item,boolean live){
+        if(closed||tab.closed||activeTab!=tab)return;
+        stopBlobCast();blobCastTab=tab;
+        blobCast=new BrowserBlobCast(this,tab.view,item.url,new BrowserBlobCast.Host(){
+            public void ready(BrowserBlobCast job,String url,String mime,boolean live){
+                if(blobCast!=job)return;blobCastUrl=url;castController().cast(url,mime,live);
+            }
+            public void fallback(BrowserBlobCast job,String reason){
+                if(blobCast!=job)return;stopBlobCast();if(tab.closed||activeTab!=tab)return;
+                nativeDialogMode();
+                new AlertDialog.Builder(MainActivity.this).setTitle("Video live übertragen")
+                    .setMessage(reason+"\n\nBrowsa kann versuchen, nur das laufende Video mit Ton über das WLAN zu übertragen. Kein vollständiger Bildschirm. Das funktioniert nur bei unterstützten, ungeschützten Videos; währenddessen muss der Tab geöffnet bleiben.")
+                    .setNegativeButton("Abbrechen",null).setPositiveButton("Video live erfassen",(d,w)->startBlobCast(tab,item,true)).show();
+            }
+            public void failed(BrowserBlobCast job,String reason){
+                if(blobCast!=job)return;stopBlobCast();toast(reason);
+            }
+        });
+        toast(live?"Videoaufnahme wird gestartet …":"Browser-Medienpuffer wird geprüft …");
+        blobCast.start(live);
+    }
+    private void chooseBlobStream(Item item){
         BrowserTab tab=activeTab;
         if(tab==null||tab.closed)return;
         ArrayList<Item> candidates=new ArrayList<>();
         for(Item candidate:tab.items.values())
             if(CastMediaPolicy.contentType(candidate.url,candidate.kind)!=null)candidates.add(candidate);
         if(candidates.isEmpty()){
-            scan();
-            new AlertDialog.Builder(this).setTitle("Noch kein übertragbarer Stream")
-                .setMessage("Ein BLOB ist nur im Browser verfügbar. Starte das Video und warte, bis Browsa eine direkte MP4-, HLS- oder DASH-URL erkennt. Manche Videos liefern keine direkt übertragbare URL.")
-                .setPositiveButton("OK",null).show();
-            return;
+            if(blobCast!=null){
+                new AlertDialog.Builder(this).setTitle("Lokale Cast-Übertragung")
+                    .setMessage("Eine lokale Videoübertragung ist bereits aktiv oder wird vorbereitet.")
+                    .setNegativeButton("Weiter",null).setPositiveButton("Beenden",(d,w)->stopBlobCast()).show();
+                return;
+            }
+            startBlobCast(tab,item,false);return;
         }
         candidates.sort((a,b)->Boolean.compare(b.playing,a.playing));
         String[] labels=new String[candidates.size()];
@@ -3653,7 +3689,7 @@ public class MainActivity extends Activity {
         if(leaveApp)super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;if(mediaCast!=null)mediaCast.destroy();if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
+        closed=true;stopBlobCast();if(mediaCast!=null)mediaCast.destroy();if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);

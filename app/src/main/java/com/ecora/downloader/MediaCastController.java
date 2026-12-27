@@ -24,6 +24,8 @@ import java.util.function.Consumer;
 final class MediaCastController {
     private final Activity activity;
     private final Consumer<String> message;
+    private final Consumer<String> rejected;
+    private final Runnable ended;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CastContext context;
@@ -35,23 +37,25 @@ final class MediaCastController {
     private MediaInfo pending;
     private final Runnable timeout = () -> {
         if (pending != null) {
-            pending = null;
+            reject(pending); pending = null;
             notifyUser("Zeitüberschreitung beim Verbinden mit Google Cast.");
         }
     };
-    MediaCastController(Activity activity, Consumer<String> message) {
-        this.activity = activity; this.message = message;
+    MediaCastController(Activity activity, Consumer<String> message, Consumer<String> rejected, Runnable ended) {
+        this.activity = activity; this.message = message; this.rejected = rejected; this.ended = ended;
     }
+    private void reject(MediaInfo media){ if(media!=null && !destroyed) rejected.accept(media.getContentId()); }
     private void notifyUser(String text) {
         if (!destroyed) message.accept(text);
     }
-    void cast(String url, String mime) {
+    void cast(String url, String mime) { cast(url,mime,false); }
+    void cast(String url, String mime, boolean live) {
         if (destroyed) return;
-        if (initializing) { notifyUser("Google Cast wird gestartet …"); return; }
+        if (initializing) { notifyUser("Google Cast wird gestartet …"); rejected.accept(url); return; }
         MediaMetadata metadata = new MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE);
         metadata.putString(MediaMetadata.KEY_TITLE,"Browsa · Video");
         MediaInfo media = new MediaInfo.Builder(url).setContentUrl(url)
-            .setContentType(mime).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType(mime).setStreamType(live ? MediaInfo.STREAM_TYPE_LIVE : MediaInfo.STREAM_TYPE_BUFFERED)
             .setMetadata(metadata).build();
         if (context != null) { chooseOrLoad(media); return; }
         initializing = true;
@@ -68,36 +72,37 @@ final class MediaCastController {
                         router = MediaRouter.getInstance(activity);
                         chooseOrLoad(media);
                     } catch (RuntimeException e) {
-                        reset();
+                        reset(); reject(media);
                         notifyUser("Google Cast konnte nicht initialisiert werden.");
                     }
                 })
                 .addOnFailureListener(error -> {
-                    initializing = false;
+                    initializing = false; reject(media);
                     notifyUser("Google Cast nicht verfügbar. Prüfe Google Play-Dienste.");
                 });
         } catch (RuntimeException e) {
-            initializing = false;
+            initializing = false; reject(media);
             notifyUser("Google Cast nicht verfügbar. Prüfe Google Play-Dienste.");
         }
     }
     private void chooseOrLoad(MediaInfo media) {
-        if (destroyed || activity.isFinishing()) return;
+        if (destroyed || activity.isFinishing()) { reject(media); return; }
         CastSession session = sessions.getCurrentCastSession();
         if (session != null && session.isConnected()) {
             RemoteMediaClient client = session.getRemoteMediaClient();
             String play = client != null && client.isPlaying() ? "Pause" : "Fortsetzen";
-            new AlertDialog.Builder(activity).setTitle("Google Cast")
+            AlertDialog control = new AlertDialog.Builder(activity).setTitle("Google Cast")
                 .setItems(new String[]{"Dieses Video abspielen",play,"Übertragung beenden"},(d,which)->{
                     if (which == 0) load(session,media);
                     else if (which == 1 && client != null) {
-                        if (client.isPlaying()) client.pause(); else client.play();
-                    } else if (which == 2) sessions.endCurrentSession(true);
-                }).setNegativeButton("Abbrechen",null).show();
+                        reject(media); if (client.isPlaying()) client.pause(); else client.play();
+                    } else if (which == 2) { reject(media); sessions.endCurrentSession(true); }
+                }).setNegativeButton("Abbrechen",(d,w)->reject(media)).create();
+            control.setOnCancelListener(d->reject(media));control.show();
             return;
         }
-        if (chooser != null && chooser.isShowing()) return;
-        if (pending != null) { notifyUser("Verbindung wird aufgebaut …"); return; }
+        if (chooser != null && chooser.isShowing()) { reject(media); return; }
+        if (pending != null) { reject(media); notifyUser("Verbindung wird aufgebaut …"); return; }
         MediaRouteSelector selector = context.getMergedSelector();
         ArrayList<MediaRouter.RouteInfo> routes = new ArrayList<>();
         ArrayAdapter<String> adapter = new ArrayAdapter<>(activity,android.R.layout.simple_list_item_1);
@@ -113,12 +118,13 @@ final class MediaCastController {
         chooser = new AlertDialog.Builder(activity).setTitle("Auf Gerät übertragen")
             .setAdapter(adapter,(d,index)->{})
             .setNegativeButton("Abbrechen",null).create();
-        chooser.setOnDismissListener(d -> stopDiscovery());
+        final boolean[] selected={false};
+        chooser.setOnDismissListener(d -> { if(!selected[0])reject(media); stopDiscovery(); });
         chooser.show();
         chooser.getListView().setOnItemClickListener((parent,view,index,id)->{
             if (index >= routes.size()) return;
             MediaRouter.RouteInfo route = routes.get(index);
-            pending = media;
+            selected[0]=true; pending = media;
             handler.postDelayed(timeout,30000);
             chooser.dismiss();
             try { route.select(); }
@@ -138,7 +144,7 @@ final class MediaCastController {
     }
     private void failPending(){
         if (pending != null) notifyUser("Verbindung zu Google Cast fehlgeschlagen.");
-        pending = null; handler.removeCallbacks(timeout);
+        reject(pending); pending = null; handler.removeCallbacks(timeout);
     }
     private void sendPending(CastSession session) {
         MediaInfo media = pending; pending = null; handler.removeCallbacks(timeout);
@@ -147,22 +153,22 @@ final class MediaCastController {
     private void load(CastSession session, MediaInfo media) {
         RemoteMediaClient client = session.getRemoteMediaClient();
         if (!session.isConnected() || client == null) {
-            notifyUser("Cast-Gerät nicht verbunden."); return;
+            reject(media); notifyUser("Cast-Gerät nicht verbunden."); return;
         }
         try {
             client.load(new MediaLoadRequestData.Builder().setMediaInfo(media).setAutoplay(true).build())
                 .setResultCallback(result -> {
                     if (result.getStatus().isSuccess()) notifyUser("Stream an Cast-Gerät gesendet.");
-                    else notifyUser("Stream konnte nicht geladen werden. Die Videoquelle ist möglicherweise geschützt oder nicht kompatibel.");
+                    else { reject(media); notifyUser("Stream konnte nicht geladen werden. Die Videoquelle ist möglicherweise geschützt oder nicht kompatibel."); }
                 });
-        } catch (RuntimeException e) { notifyUser("Stream konnte nicht geladen werden."); }
+        } catch (RuntimeException e) { reject(media); notifyUser("Stream konnte nicht geladen werden."); }
     }
     private final SessionManagerListener<CastSession> listener = new SessionManagerListener<CastSession>() {
         @Override public void onSessionStarting(CastSession s) {}
         @Override public void onSessionStarted(CastSession s,String id){sendPending(s);}
         @Override public void onSessionStartFailed(CastSession s,int error){failPending();}
         @Override public void onSessionEnding(CastSession s){}
-        @Override public void onSessionEnded(CastSession s,int error){failPending();}
+        @Override public void onSessionEnded(CastSession s,int error){failPending();ended.run();}
         @Override public void onSessionResuming(CastSession s,String id){}
         @Override public void onSessionResumed(CastSession s,boolean suspended){sendPending(s);}
         @Override public void onSessionResumeFailed(CastSession s,int error){failPending();}
