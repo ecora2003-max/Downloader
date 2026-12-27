@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
     };
     private GlassDrawable menuLowerGlass;
     private LinearLayout menuLower;
-    private Button vrMode,toolDismiss;
+    private Button vrMode,desktopModeButton,toolDismiss;
     private LinearLayout toolBubble,toolContent;
     private TextView toolTitle;
     private View toolScrim;
@@ -604,6 +604,8 @@ public class MainActivity extends Activity {
         String page = "", title = "";
         boolean recovering, closed, restorePending;
         boolean overlayProtection = true;
+        boolean desktopMode;
+        String mobileUserAgent;
         int hiddenOverlays, overlayRequest;
         BrowserTab popupSource;
         BlockedLog.Entry popupEntry;
@@ -924,7 +926,7 @@ public class MainActivity extends Activity {
 
         floatingTools=vertical();floatingTools.setGravity(Gravity.RIGHT);floatingTools.setClipChildren(false);floatingTools.setElevation(dp(6));
         floatingTools.setClipToPadding(false);
-        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(124),-2,Gravity.BOTTOM|Gravity.RIGHT);
+        FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(196),-2,Gravity.BOTTOM|Gravity.RIGHT);
         content.addView(floatingTools,fp);
         toolsPanel=vertical();toolsPanel.setClipChildren(false);toolsPanel.setClipToPadding(false);
         int tint=LiquidPalette.materialTint(CARD,CARD,BG,dark,true);
@@ -939,7 +941,11 @@ public class MainActivity extends Activity {
         vrMode=iconButton("vr","VR-Modus",23);
         vrMode.setOnClickListener(v->openToolPopup("vr",v));
         bookmarkButton=iconButton("bookmark","Lesezeichen",23);
-        for(Button button:new Button[]{vrMode,bookmarkButton})
+        desktopModeButton=button("Desktop",false);desktopModeButton.setTextSize(10);
+        desktopModeButton.setPadding(0,0,0,0);desktopModeButton.setBackgroundColor(Color.TRANSPARENT);
+        desktopModeButton.setOnClickListener(v->toggleDesktopMode());
+        refreshDesktopButton();
+        for(Button button:new Button[]{vrMode,bookmarkButton,desktopModeButton})
             menuLower.addView(button,new LinearLayout.LayoutParams(0,-1,1));
         bookmarkButton.setOnClickListener(v->openToolPopup("bookmarks",v));
         bookmarkButton.setOnLongClickListener(v->{openToolPopup("bookmarks",v);return true;});
@@ -953,7 +959,7 @@ public class MainActivity extends Activity {
     private void layoutToolsMenu(int top,int bottom){
         int available=(appRoot.getWidth()>0?appRoot.getWidth():getResources().getDisplayMetrics().widthPixels)-safeLeft-safeRight;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)floatingTools.getLayoutParams();
-        int width=BrowserChromePolicy.menuWidth(available,dp(124),dp(8));
+        int width=BrowserChromePolicy.menuWidth(available,dp(196),dp(8));
         if(lp.width!=width){lp.width=width;floatingTools.setLayoutParams(lp);}
         // Lower tip sits immediately above the toolbar, with the same right margin.
         margins(floatingTools,safeLeft+dp(8),top+dp(4),safeRight+dp(8),bottom+dp(64));
@@ -980,7 +986,7 @@ public class MainActivity extends Activity {
             if(menuLowerGlass!=null)menuLowerGlass.setBackdrop(null);
             chromeMotion.unfold(floatingTools,false,from,animateChrome());return;
         }
-        collapseChrome(false);refreshBookmarkButton();floatingTools.bringToFront();
+        collapseChrome(false);refreshBookmarkButton();refreshDesktopButton();floatingTools.bringToFront();
         chromeMotion.unfold(floatingTools,true,from,animateChrome());requestGlassRefresh();
     }
     private void refreshChromeTint(){
@@ -1360,6 +1366,7 @@ public class MainActivity extends Activity {
                     break;
                 case MotionEvent.ACTION_MOVE:
                     float dx=e.getX()-x,dy=e.getY()-y;
+                    if(e.getPointerCount()>1){eligible=false;break;}
                     if(eligible&&origin==activeTab&&!origin.view.canScrollVertically(-1)&&GesturePolicy.refresh(dx,dy,Math.max(slop*2,dp(18)),true)){
                         dragging=true;applyPull(dy);return true;
                     }
@@ -1421,6 +1428,7 @@ public class MainActivity extends Activity {
             BrowserTab tab=createTab(entry.protectedMode);
             if(tab==null)break;
             tab.page=entry.url;tab.title=entry.title;tab.overlayProtection=entry.overlayProtection;
+            tab.desktopMode=entry.desktopMode;applyDisplaySettings(tab,tab.view);
             tab.guard.setInternalBlocked(entry.internalBlocked,entry.url);
             authorizeNavigation(tab,entry.url);
             // Background pages do not generate requests or run scripts until selected.
@@ -1438,7 +1446,7 @@ public class MainActivity extends Activity {
             if(tab==activeTab)selected=state.size();
             boolean valid=MediaClassifier.https(tab.page);
             state.add(new TabSession.Entry(valid?tab.page:HOME_URL,valid?tab.title:"",
-                !valid||tab.guard.userEnabled(),valid&&tab.guard.internalBlocked(),!valid||tab.overlayProtection));
+                !valid||tab.guard.userEnabled(),valid&&tab.guard.internalBlocked(),!valid||tab.overlayProtection,tab.desktopMode));
         }
         String encoded=new TabSession(state,selected).encode();
         if(!immediate&&encoded.equals(savedTabSession))return;
@@ -1501,7 +1509,7 @@ public class MainActivity extends Activity {
         setIcon(mediaCounter,"film",TEXT,14,false);
         back.setEnabled(web.canGoBack());forward.setEnabled(web.canGoForward());
         back.setAlpha(back.isEnabled()?1f:.38f);forward.setAlpha(forward.isEnabled()?1f:.38f);
-        refreshProtectionSwitches(tab);refreshBookmarkButton();refreshChromeTint();
+        refreshProtectionSwitches(tab);refreshBookmarkButton();refreshDesktopButton();refreshChromeTint();
     }
 
     private void cancelWebContext(){
@@ -1581,18 +1589,57 @@ public class MainActivity extends Activity {
         menu.setOnDismissListener(d->{if(webContextDialog==menu)webContextDialog=null;});
         webContextDialog=menu;menu.show();
     }
+    private void refreshDesktopButton(){
+        if(desktopModeButton==null)return;
+        boolean desktop=activeTab!=null&&activeTab.desktopMode;
+        desktopModeButton.setEnabled(activeTab!=null);
+        desktopModeButton.setSelected(desktop);
+        desktopModeButton.setTextColor(desktop?ACCENT:TEXT);
+        setIcon(desktopModeButton,"desktop",desktop?ACCENT:TEXT,23,true);
+        desktopModeButton.setContentDescription(desktop?"Desktop-Modus deaktivieren":"Desktop-Modus aktivieren");
+        if(Build.VERSION.SDK_INT>=30)desktopModeButton.setStateDescription(desktop?"Aktiv":"Inaktiv");
+    }
+    private void toggleDesktopMode(){
+        BrowserTab tab=activeTab;
+        if(tab==null||tab.closed||!browsing())return;
+        tab.desktopMode=!tab.desktopMode;
+        applyDisplaySettings(tab,tab.view);
+        saveTabSession(true);refreshDesktopButton();setToolsExpanded(false);
+        toast(tab.desktopMode?"Desktop-Modus aktiv":"Mobile Ansicht aktiv");
+        if(MediaClassifier.https(tab.page))reloadCurrentPage();
+    }
+    private void applyDisplaySettings(BrowserTab tab,WebView view){
+        WebSettings settings=view.getSettings();
+        if(tab.mobileUserAgent==null)tab.mobileUserAgent=settings.getUserAgentString();
+        settings.setUserAgentString(tab.desktopMode?BrowserDisplayPolicy.desktopUserAgent(tab.mobileUserAgent):tab.mobileUserAgent);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(tab.desktopMode);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        view.setInitialScale(0);
+    }
+    private void enablePageZoom(BrowserTab tab,WebView view){
+        if(!closed&&!tab.closed&&!tab.restorePending)
+            view.evaluateJavascript(BrowserDisplayPolicy.viewportScript(tab.desktopMode),null);
+    }
     private WebView createWeb(final BrowserTab tab) {
         // Keep the WebView color-scheme consistent with system appearance.
         android.content.Context pageContext=new android.view.ContextThemeWrapper(this,pageDark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         WebView view=new WebView(pageContext);view.setBackgroundColor(pageDark?0xff202124:Color.WHITE);
         view.setOnScrollChangeListener((v,x,y,oldX,oldY)->onPageScroll(tab,y,oldY));
         WebSettings s=view.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
+        applyDisplaySettings(tab,view);
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(true);s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setSupportMultipleWindows(true);s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
-        view.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)webContextSerial++;return false;});
+        view.setOnTouchListener((v,event)->{
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN)webContextSerial++;
+            if(event.getPointerCount()>1){webContextSerial++;v.getParent().requestDisallowInterceptTouchEvent(true);}
+            return false;
+        });
         view.setOnLongClickListener(v->handleWebLongPress(tab,view));
         view.setDownloadListener((url,agent,disposition,mime,length)->handler.post(()->{
             if(!closed&&!paused&&!tab.closed&&tab==activeTab)confirmDownload(url,disposition,mime,length);
@@ -1698,11 +1745,12 @@ public class MainActivity extends Activity {
                 if(tab==activeTab){if(!address.hasFocus())address.setText(url);refreshControls();}
             }
             @Override public void onPageCommitVisible(WebView w,String url){
-                if(!tab.closed&&!tab.restorePending&&tab.guard.allowMainFrame(url,false))scanOverlays(tab);
+                if(!tab.closed&&!tab.restorePending&&tab.guard.allowMainFrame(url,false)){enablePageZoom(tab,w);scanOverlays(tab);}
             }
             @Override public void onPageFinished(WebView w,String url){
                 if(tab.closed||tab.restorePending)return;
                 if(MediaClassifier.https(url)&&tab.guard.allowMainFrame(url,false)){
+                    enablePageZoom(tab,w);
                     tab.guard.finished(url);tab.guard.setWebsiteProtection(websiteProtection.applies(url));tab.recovering=false;tab.page=url;saveTabSession(false);
                     if(tab!=activeTab)scanOverlays(tab);
                     if(tab==activeTab){if(!address.hasFocus())address.setText(url);scan();readPageTint(tab);}
@@ -3073,11 +3121,36 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("Video in Einbettung finden")
                     .setMessage("Diese Einbettung ist eine Webseite, kein direkter Videostream. Öffne sie, damit Browsa die enthaltenen Medien erkennen kann.")
                     .setNegativeButton("Abbrechen",null).setPositiveButton("Tab öffnen",(d,w)->openTab(item.url)).show();
-            }else toast("Dieser Treffer hat keine direkt übertragbare Video-URL. Wähle einen erkannten Stream.");
+            }else if(item.kind==MediaClassifier.Kind.BLOB)chooseBlobStream();
+            else toast("Dieser Treffer hat keine direkt übertragbare Video-URL. Wähle einen erkannten Stream.");
             return;
         }
         if(mediaCast==null)mediaCast=new MediaCastController(this,this::toast);
         mediaCast.cast(item.url,mime);
+    }
+    private void chooseBlobStream(){
+        BrowserTab tab=activeTab;
+        if(tab==null||tab.closed)return;
+        ArrayList<Item> candidates=new ArrayList<>();
+        for(Item candidate:tab.items.values())
+            if(CastMediaPolicy.contentType(candidate.url,candidate.kind)!=null)candidates.add(candidate);
+        if(candidates.isEmpty()){
+            scan();
+            new AlertDialog.Builder(this).setTitle("Noch kein übertragbarer Stream")
+                .setMessage("Ein BLOB ist nur im Browser verfügbar. Starte das Video und warte, bis Browsa eine direkte MP4-, HLS- oder DASH-URL erkennt. Manche Videos liefern keine direkt übertragbare URL.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        candidates.sort((a,b)->Boolean.compare(b.playing,a.playing));
+        String[] labels=new String[candidates.size()];
+        for(int i=0;i<candidates.size();i++){
+            Item candidate=candidates.get(i);
+            labels[i]=mediaFormat(candidate)+(candidate.playing?" · Aktiv":"")+"\n"+candidate.url;
+        }
+        new AlertDialog.Builder(this).setTitle("Erkannte Streams im Tab")
+            .setItems(labels,(d,which)->{
+                if(activeTab==tab&&!tab.closed)castItem(candidates.get(which));
+            }).setNegativeButton("Abbrechen",null).show();
     }
     private void loadBookmarks(){
         String raw=getSharedPreferences("bookmarks",MODE_PRIVATE).getString("entries","[]");
