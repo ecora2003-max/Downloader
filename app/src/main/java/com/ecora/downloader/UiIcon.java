@@ -47,6 +47,11 @@ final class UiIcon extends Drawable {
             case "filter":case "filter-on":
                 path(canvas,3,5,21,5,14,13,14,19,10,16,10,13,3,5);
                 if(name.equals("filter-on"))path(canvas,16,17,18,19,22,15);break;
+            case "cast":
+                path(canvas,3,7,3,4,21,4,21,20,16,20);
+                canvas.drawArc(-8,9,14,31,270,90,false,p);
+                canvas.drawArc(-4,13,10,27,270,90,false,p);
+                canvas.drawCircle(3,20,0.8f,p);break;
             case "film":
                 canvas.drawRoundRect(3,4,21,20,2,2,p);path(canvas,7,4,7,20);path(canvas,17,4,17,20);
                 for(int y=8;y<=16;y+=4){path(canvas,3,y,7,y);path(canvas,17,y,21,y);}break;
