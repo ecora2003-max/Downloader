@@ -264,8 +264,44 @@ public class MainActivity extends Activity {
             }
         }catch(RuntimeException ignored){toast("Textfeld unterstützt diese Eingabe nicht.");}
     }
+    private TvRemotePointer tvPointer;
+    private boolean tvPointerEnabled(){
+        if(paused||closed||vr!=null||!hasWindowFocus()||keyboardBottom>safeBottom)return false;
+        if(Build.VERSION.SDK_INT>=30&&appRoot!=null){android.view.WindowInsets insets=appRoot.getRootWindowInsets();if(insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime()))return false;}
+        return true;
+    }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
-        if(vr!=null&&vr.handleKey(event))return true;return super.dispatchKeyEvent(event);
+        if(vr!=null&&vr.handleKey(event))return true;
+        if(tvPointer!=null&&tvPointer.handle(event))return true;
+        return super.dispatchKeyEvent(event);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(tvPointer!=null&&!tvPointer.isDispatching()&&event.getActionMasked()==MotionEvent.ACTION_DOWN)tvPointer.suspend();
+        return super.dispatchTouchEvent(event);
+    }
+    private void tvScroll(int dx,int dy,float ticks,float x,float y){
+        View target=null;
+        if(customView!=null)target=customView;
+        else if(toolPage!=null)target=bookmarkList!=null&&bookmarkList.isShown()?bookmarkList:findVrScrollView(toolContent);
+        else if(toolsExpanded)target=findVrScrollView(floatingTools);
+        else if(overviewVisible()&&tabGrid!=null&&tabGrid.getParent() instanceof ScrollView)target=(View)tabGrid.getParent();
+        else if(protectionOpen){
+            if(grantedOpen)target=grantedList;
+            else if(protectionList!=null&&protectionList.isShown()&&protectionList.canScrollVertically(dy))target=protectionList;
+            else target=protectionHome;
+        }else if(downloadsVisible())target=downloadsList;
+        else if(libraryOpen&&results!=null&&results.getParent() instanceof ScrollView)target=(View)results.getParent();
+        else if(browsing()&&web!=null&&web.isShown())target=web;
+        if(target==null||!target.isShown())return;
+        int[] rootPosition=new int[2],targetPosition=new int[2];appRoot.getLocationOnScreen(rootPosition);target.getLocationOnScreen(targetPosition);
+        float tx=Math.max(0,Math.min(target.getWidth()-1,x+rootPosition[0]-targetPosition[0]));
+        float ty=Math.max(0,Math.min(target.getHeight()-1,y+rootPosition[1]-targetPosition[1]));
+        MotionEvent wheel=TvRemotePointer.mouseEvent(android.os.SystemClock.uptimeMillis(),MotionEvent.ACTION_SCROLL,tx,ty,dx*ticks,-dy*ticks);
+        boolean handled;try{handled=target.dispatchGenericMotionEvent(wheel);}finally{wheel.recycle();}
+        if(!handled){int step=Math.max(1,Math.round(dp(28)*ticks));
+            if(target instanceof AbsListView){if(dy!=0)((AbsListView)target).scrollListBy(dy*step);}
+            else if((dy!=0&&target.canScrollVertically(dy))||(dx!=0&&target.canScrollHorizontally(dx)))target.scrollBy(dx*step,dy*step);
+        }
     }
     private int safeLeft,safeTop,safeRight,safeBottom,keyboardBottom,cutoutSafeTop;
     private int animatedKeyboardBottom;
@@ -817,6 +853,10 @@ public class MainActivity extends Activity {
         appRoot.addView(browserStatus,new FrameLayout.LayoutParams(-1,dp(48),Gravity.TOP));
         appRoot.addView(fullscreen,new FrameLayout.LayoutParams(-1,-1));
         appRoot.requestFocus();restoreTabs();installInsets();updateSystemBars();
+        if(TvRemotePointer.isTelevision(this))tvPointer=new TvRemotePointer(this,appRoot,new TvRemotePointer.Host(){
+            public boolean enabled(){return tvPointerEnabled();}
+            public void scroll(int dx,int dy,float ticks,float x,float y){tvScroll(dx,dy,ticks,x,y);}
+        });
         handler.postDelayed(poll,1000);
     }
 
@@ -3663,10 +3703,10 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(focused);
         if(focused){nativeStatusAnimation=null;lastImmersive=null;updateSystemBars();if(appRoot!=null)appRoot.requestApplyInsets();}
 
-        else handler.removeCallbacks(hideNativeStatus);
+        else {handler.removeCallbacks(hideNativeStatus);if(tvPointer!=null)tvPointer.suspend();}
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);cancelTabSlide();refreshTabs();appRoot.requestApplyInsets();updateSystemBars();}
-    @Override protected void onPause(){saveTabSession(true);paused=true;nativeStatusAnimation=null;imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
+    @Override protected void onPause(){saveTabSession(true);paused=true;if(tvPointer!=null)tvPointer.suspend();nativeStatusAnimation=null;imeChromeAnimation=null;animatedKeyboardBottom=keyboardBottom;handler.removeCallbacks(hideNativeStatus);if(vr!=null)stopVr(true);
         if(floatingTools!=null&&(vrSetupPanel==null||!vrSetupPanel.externalPending()))setToolsExpanded(false);
         for(View panel:new View[]{browserPanel,playerPanel})chromeMotion.resetReveal(panel);clearGlassBackdrops();handler.removeCallbacks(glassRefresh);cancelWebContext();cancelTabSlide();hideReloadIndicator();handler.removeCallbacks(downloadPoll);handler.removeCallbacks(playerPoll);if(web!=null)web.onPause();if(video!=null)video.pause();super.onPause();}
     @Override protected void onResume(){super.onResume();paused=false;lastImmersive=null;updateSystemBars();requestGlassRefresh();BlocklistUpdateJob.schedule(this,true);refreshNetworkControls();if(web!=null)web.onResume();handler.removeCallbacks(downloadPoll);if(downloadsVisible())downloadPoll.run();handler.removeCallbacks(playerPoll);if("player".equals(selectedTab))playerPoll.run();if(startVrAfterSetup){startVrAfterSetup=false;handler.post(this::startVr);}else restoreVideoPosition();}
@@ -3689,7 +3729,7 @@ public class MainActivity extends Activity {
         if(leaveApp)super.onBackPressed();
     }
     @Override protected void onDestroy(){
-        closed=true;stopBlobCast();if(mediaCast!=null)mediaCast.destroy();if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
+        closed=true;if(tvPointer!=null)tvPointer.suspend();stopBlobCast();if(mediaCast!=null)mediaCast.destroy();if(vrSetupPanel!=null)vrSetupPanel.dispose();if(overlayOpacityAnimator!=null)overlayOpacityAnimator.cancel();if(vr!=null)stopVr(false);cancelWebContext();cancelTabSlide();if(protectionOpen)releaseProtection();if(blocklistDialog!=null)blocklistDialog.dismiss();handler.removeCallbacksAndMessages(null);downloadReader.shutdownNow();thumbnailReader.shutdownNow();thumbnails.evictAll();missingThumbnails.evictAll();pendingThumbnails.clear();
         pendingDownload=null;if(downloadDialog!=null)downloadDialog.dismiss();
         if(video!=null)video.stopPlayback();
         for(WebView probe:new ArrayList<>(popupProbes))disposeProbe(probe);
